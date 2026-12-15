@@ -1,0 +1,10 @@
+[
+  {
+    "archivo": "cabeza-v1.bin (glTF binario)",
+    "titulo": "Female Head Sculpt",
+    "autor": "Aconear",
+    "licencia": "CC BY 4.0",
+    "pagina": "https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec",
+    "nota": "glTF original de Sketchfab (45 mallas sin soldar, 1,36 millones de triángulos). Cambios: fuera la esfera y los dos planos extra de la escena (globos y pestañas sueltos); las 45 mallas unidas y soldadas en una sola; transformaciones horneadas y reorientada (Y arriba, la cara hacia +Z, el plano de simetría en X = 0, 2 unidades de alto y el origen en el centro de la caja); hecha simétrica (se corta por el plano medio, se simplifica la mitad sin tocar el corte y se refleja); simplificada a 125.000 triángulos con meshoptimizer y normales suaves recalculadas; material blanco liso. Sin compresión (la política de seguridad de la app no deja usar el descompresor, que es WebAssembly) y con extensión .bin porque el servidor no entrega .glb."
+  }
+]

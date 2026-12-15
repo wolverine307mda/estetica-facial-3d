@@ -1,0 +1,555 @@
+<header class="cab">
+  <a class="volver" routerLink="/figuras" aria-label="Volver a Figuras 3D">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+  </a>
+  <div>
+    <p class="cab__ceja">Figuras 3D</p>
+    <h2 class="cab__titulo">Estética facial</h2>
+  </div>
+  <div class="modos" role="tablist" aria-label="Cómo explorar la cara">
+    <button
+      type="button"
+      role="tab"
+      [attr.aria-selected]="modo() === 'zonas'"
+      (click)="cambiarModo('zonas')"
+    >
+      Zonas
+    </button>
+    <button
+      type="button"
+      role="tab"
+      [attr.aria-selected]="modo() === 'tratamientos'"
+      (click)="cambiarModo('tratamientos')"
+    >
+      Tratamientos
+    </button>
+    <button
+      type="button"
+      role="tab"
+      [attr.aria-selected]="modo() === 'proporciones'"
+      (click)="cambiarModo('proporciones')"
+    >
+      Proporciones
+    </button>
+    <button type="button" role="tab" [attr.aria-selected]="modo() === 'plan'" (click)="cambiarModo('plan')">
+      Plan
+    </button>
+  </div>
+</header>
+
+<div class="estudio">
+  <!-- izquierda: buscar y todas las zonas, por tercios -->
+  <aside class="lateral" aria-label="Zonas de la cara">
+    <label class="buscar">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
+      </svg>
+      <span class="vh">Buscar por lo que preocupa o por tratamiento</span>
+      <input
+        type="search"
+        placeholder="Arrugas, volumen, bótox…"
+        autocomplete="off"
+        [value]="consulta()"
+        (input)="consulta.set($any($event.target).value); sel.set(null)"
+      />
+    </label>
+    @if (consulta() && !coincidencias().length) {
+      <p class="nada">Nada coincide con «{{ consulta() }}». Prueba con otra palabra.</p>
+    }
+    <nav class="zonas-lista">
+      @for (g of porTercio; track g.tercio) {
+        <section>
+          <h3>{{ nombreTercio[g.tercio] }}</h3>
+          <ul>
+            @for (id of g.zonas; track id) {
+              <li>
+                <button
+                  type="button"
+                  [class.es-sel]="sel() === id"
+                  [class.es-hover]="hover() === id"
+                  [class.coincide]="
+                    !!motivo(id) || (modo() === 'tratamientos' && zonasFicha().includes(id))
+                  "
+                  [class.apagada]="
+                    (consulta() && coincidencias().length && !motivo(id)) ||
+                    (modo() === 'tratamientos' && ficha() && !zonasFicha().includes(id))
+                  "
+                  [attr.aria-pressed]="sel() === id"
+                  (click)="recorrido.set(false); elegir(sel() === id ? null : id)"
+                  (mouseenter)="hover.set(id)"
+                  (mouseleave)="hover.set(null)"
+                >
+                  <span class="num">{{ numero(id) }}</span>
+                  <span class="nom">{{ zonas[id].nombre }}</span>
+                  <span class="cuenta">{{ zonas[id].usos.length }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </nav>
+  </aside>
+
+  <!-- centro: la cabeza -->
+  <section class="escenario" [attr.data-luz]="luz()" aria-label="Cabeza en 3D">
+    <canvas
+      #lienzo
+      role="img"
+      tabindex="0"
+      [attr.aria-label]="
+        zona()
+          ? 'Cabeza en 3D con la zona ' + zona()!.nombre + ' resaltada'
+          : 'Cabeza en 3D: arrastra para girarla y toca una zona'
+      "
+    ></canvas>
+
+    <div #etiqueta class="ancla" data-oculta aria-hidden="true">
+      <i></i>
+      @if (zona(); as z) {
+        <span>{{ z.nombre }}</span>
+      }
+    </div>
+    <div #globo class="globo" [class.visible]="hover() && hover() !== sel()" aria-hidden="true">
+      @if (hover(); as h) {
+        <span>{{ zonas[h].nombre }}</span>
+      }
+    </div>
+
+    @if (estado() === 'cargando') {
+      <div class="estado">
+        <span class="carga" aria-hidden="true"></span>
+        <p>Preparando la cabeza en 3D…</p>
+      </div>
+    } @else if (estado() === 'sin-3d') {
+      <div class="estado">
+        <p>Este navegador no dibuja en 3D. Puedes explorar las zonas desde la lista.</p>
+      </div>
+    } @else if (estado() === 'fallo') {
+      <div class="estado">
+        <p>No se pudo cargar la cabeza. Recarga la página para intentarlo de nuevo.</p>
+      </div>
+    }
+
+    <div class="herramientas" role="toolbar" aria-label="Vista">
+      <div class="luces" role="radiogroup" aria-label="Luz">
+        <button
+          type="button"
+          role="radio"
+          [attr.aria-checked]="luz() === 'estudio'"
+          (click)="luz.set('estudio')"
+          title="Luz de estudio"
+        >
+          Estudio
+        </button>
+        <button
+          type="button"
+          role="radio"
+          [attr.aria-checked]="luz() === 'rasante'"
+          (click)="luz.set('rasante')"
+          title="Luz rasante: marca el relieve"
+        >
+          Rasante
+        </button>
+        <button
+          type="button"
+          role="radio"
+          [attr.aria-checked]="luz() === 'clinica'"
+          (click)="luz.set('clinica')"
+          title="Luz clínica, plana"
+        >
+          Clínica
+        </button>
+      </div>
+      <div class="botones">
+        <button
+          type="button"
+          class="icono"
+          [attr.aria-pressed]="!giroSolo()"
+          (click)="giroSolo.set(!giroSolo())"
+          [title]="giroSolo() ? 'Parar el giro' : 'Que gire sola'"
+          [attr.aria-label]="giroSolo() ? 'Parar el giro automático' : 'Reanudar el giro automático'"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path [attr.d]="giroSolo() ? iconoPausa : iconoGirar" />
+          </svg>
+        </button>
+        @if (!enPlan()) {
+        <button
+          type="button"
+          class="icono"
+          [attr.aria-pressed]="mapa()"
+          (click)="mapa.set(!mapa())"
+          title="Mapa de zonas"
+          aria-label="Mapa de zonas"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icono"
+          [attr.aria-pressed]="recorrido()"
+          (click)="alternarRecorrido()"
+          title="Recorrido guiado"
+          aria-label="Recorrido guiado"
+        >
+          @if (recorrido()) {
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5v14M16 5v14" />
+            </svg>
+          } @else {
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 4l12 8-12 8z" />
+            </svg>
+          }
+        </button>
+        }
+        <button
+          type="button"
+          class="icono"
+          (click)="guardarImagen()"
+          title="Guardar imagen"
+          aria-label="Guardar imagen de la vista"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icono"
+          (click)="restablecer()"
+          title="Vista inicial"
+          aria-label="Volver a la vista inicial"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    @if (enPlan()) {
+      @if (estado() === 'listo') {
+        <app-plan-barra [estado]="plan" />
+      }
+    } @else if (modo() === 'proporciones') {
+      <div class="leyenda">
+        <strong>Tercios faciales</strong>
+        <div class="barras">
+          @for (p of tercios; track $index) {
+            <span [style.flex]="p"
+              ><b>{{ p }}%</b>{{ ['Superior', 'Medio', 'Inferior'][$index] }}</span
+            >
+          }
+        </div>
+        <small
+          >El ideal clásico reparte la cara en tres tercios iguales y cinco quintos del ancho de un
+          ojo.</small
+        >
+      </div>
+    } @else if (!zona() && estado() === 'listo') {
+      <p class="pista">Arrastra para girar · acerca con la rueda o pellizcando · toca una zona</p>
+    }
+    @if (recorrido()) {
+      <span class="en-recorrido" aria-live="polite">Recorrido · {{ zona()?.nombre }}</span>
+    }
+  </section>
+
+  <!-- derecha: la información -->
+  <article class="info" #panel [attr.aria-live]="enPlan() ? null : 'polite'">
+    @if (enPlan()) {
+      <app-plan-panel [estado]="plan" [generando]="generando()" (pdf)="descargarPdf()" />
+    } @else if (zona(); as z) {
+      <header class="info__cab">
+        <p class="ceja">{{ numero(z.id) }} · {{ nombreTercio[z.tercio] }}</p>
+        <h3>{{ z.nombre }}</h3>
+        <p class="tecnico">{{ z.tecnico }}</p>
+        <div class="pasos">
+          <button type="button" class="icono" (click)="siguiente(-1)" aria-label="Zona anterior">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+          <button type="button" class="icono" (click)="siguiente(1)" aria-label="Zona siguiente">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+          <button type="button" class="icono" (click)="elegir(null)" aria-label="Cerrar la zona">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      </header>
+      <p class="resumen">{{ z.resumen }}</p>
+
+      <section class="bloque">
+        <h4>Motivos de consulta</h4>
+        <ul class="etiquetas">
+          @for (p of z.preocupaciones; track p) {
+            <li>{{ p }}</li>
+          }
+        </ul>
+      </section>
+
+      <section class="bloque">
+        <h4>Anatomía</h4>
+        <ul class="anatomia">
+          @for (a of z.anatomia; track a) {
+            <li>{{ a }}</li>
+          }
+        </ul>
+      </section>
+
+      <section class="bloque">
+        <h4>
+          Tratamientos <span>{{ z.usos.length }}</span>
+        </h4>
+        <ol class="tratamientos">
+          @for (u of z.usos; track u.ficha) {
+            @let f = fichas[u.ficha];
+            <li [attr.data-tipo]="f.tipo" [class.abierto]="abierto() === u.ficha">
+              <button
+                type="button"
+                class="trat__cab"
+                [attr.aria-expanded]="abierto() === u.ficha"
+                (click)="abierto.set(abierto() === u.ficha ? null : u.ficha)"
+              >
+                <span class="trat__tipo"><i></i>{{ nombreTipo[f.tipo] }}</span>
+                <strong>{{ f.nombre }}</strong>
+                @if (u.destacado) {
+                  <em>De referencia</em>
+                }
+                <span class="nivel" [attr.title]="intensidad[f.intensidad]">
+                  @for (p of puntos(f.intensidad); track $index) {
+                    <b [class.lleno]="p"></b>
+                  }
+                </span>
+              </button>
+              <p class="trat__para">{{ u.para }}</p>
+              <dl class="datos">
+                <div>
+                  <dt>Sesiones</dt>
+                  <dd>{{ u.sesiones }}</dd>
+                </div>
+                <div>
+                  <dt>Dura</dt>
+                  <dd>{{ u.dura }}</dd>
+                </div>
+                <div>
+                  <dt>Recuperación</dt>
+                  <dd>{{ u.recuperacion }}</dd>
+                </div>
+              </dl>
+              @if (abierto() === u.ficha) {
+                <div class="trat__mas">
+                  <p>{{ f.descripcion }}</p>
+                  <p class="precaucion"><strong>Precauciones.</strong> {{ f.precauciones }}</p>
+                  <p class="nivel-txt">{{ intensidad[f.intensidad] }}</p>
+                  <button type="button" class="enlace" (click)="verFicha(u.ficha)">
+                    Ver en qué otras zonas se usa
+                  </button>
+                </div>
+              }
+            </li>
+          }
+        </ol>
+      </section>
+
+      @if (z.nota) {
+        <aside class="nota">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3l9 16H3zM12 10v4M12 17h.01" />
+          </svg>
+          <p><strong>Nota clínica.</strong> {{ z.nota }}</p>
+        </aside>
+      }
+    } @else if (modo() === 'tratamientos') {
+      @if (ficha(); as fid) {
+        @let f = fichas[fid];
+        <header class="info__cab">
+          <p class="ceja">
+            <span class="punto" [attr.data-tipo]="f.tipo"></span>{{ nombreTipo[f.tipo] }} ·
+            {{ intensidad[f.intensidad] }}
+          </p>
+          <h3>{{ f.nombre }}</h3>
+          <div class="pasos">
+            <button
+              type="button"
+              class="icono"
+              (click)="ficha.set(null)"
+              aria-label="Volver a todos los tratamientos"
+            >
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+        </header>
+        <p class="resumen">{{ f.descripcion }}</p>
+        <p class="precaucion"><strong>Precauciones.</strong> {{ f.precauciones }}</p>
+        <section class="bloque">
+          <h4>
+            Dónde se usa <span>{{ zonasFicha().length }}</span>
+          </h4>
+          <ul class="donde">
+            @for (id of zonasFicha(); track id) {
+              @let u = usoDe(id, fid)!;
+              <li>
+                <button
+                  type="button"
+                  (click)="cambiarModo('zonas'); elegir(id)"
+                  (mouseenter)="hover.set(id)"
+                  (mouseleave)="hover.set(null)"
+                >
+                  <strong
+                    >{{ zonas[id].nombre }}
+                    @if (u.destacado) {
+                      <em>De referencia</em>
+                    }
+                  </strong>
+                  <span>{{ u.para }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      } @else {
+        <header class="info__cab">
+          <p class="ceja">Por tratamiento</p>
+          <h3>¿Dónde se usa cada uno?</h3>
+        </header>
+        <p class="resumen">
+          Elige un tratamiento y la cara se ilumina en todas las zonas donde se aplica.
+        </p>
+        @for (g of grupos; track g.tipo) {
+          <section class="bloque">
+            <h4><span class="punto" [attr.data-tipo]="g.tipo"></span>{{ g.nombre }}</h4>
+            <ul class="fichas">
+              @for (fi of g.fichas; track fi.id) {
+                <li>
+                  <button type="button" (click)="verFicha(fi.id)">
+                    {{ fi.nombre }}<span>{{ fi.zonas }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    } @else if (modo() === 'proporciones') {
+      <header class="info__cab">
+        <p class="ceja">Armonía facial</p>
+        <h3>Proporciones</h3>
+      </header>
+      <p class="resumen">
+        Las líneas horizontales marcan los tres tercios: del nacimiento del pelo a la glabela, de la
+        glabela a la base de la nariz y de ahí al mentón. Las verticales, los quintos: el ancho de
+        la cara repartido en cinco partes parecidas al ancho de un ojo.
+      </p>
+      <section class="bloque">
+        <h4>En esta cara</h4>
+        <dl class="datos datos--tres">
+          <div>
+            <dt>Superior</dt>
+            <dd>{{ tercios[0] }}%</dd>
+          </div>
+          <div>
+            <dt>Medio</dt>
+            <dd>{{ tercios[1] }}%</dd>
+          </div>
+          <div>
+            <dt>Inferior</dt>
+            <dd>{{ tercios[2] }}%</dd>
+          </div>
+        </dl>
+      </section>
+      <p class="resumen suave">
+        Son una guía, no una regla: la armonía depende de cada rostro, de la edad y del perfil.
+        Sirven para explicar por qué un tratamiento en una zona cambia el equilibrio del conjunto.
+      </p>
+    } @else {
+      <header class="info__cab">
+        <p class="ceja">Explorar</p>
+        <h3>Toca una zona de la cara</h3>
+      </header>
+      <p class="resumen">
+        Gira la cabeza, acércate y toca cualquier zona para ver qué es, qué suele preocupar, la
+        anatomía que hay debajo y los tratamientos posibles.
+      </p>
+      <dl class="datos datos--tres">
+        <div>
+          <dt>Zonas</dt>
+          <dd>{{ ids.length }}</dd>
+        </div>
+        <div>
+          <dt>Tratamientos</dt>
+          <dd>{{ totalUsos }}</dd>
+        </div>
+        <div>
+          <dt>Técnicas</dt>
+          <dd>{{ totalFichas }}</dd>
+        </div>
+      </dl>
+      @if (dudas.length) {
+        <section class="bloque">
+          <h4>¿Qué te preocupa?</h4>
+          <ul class="etiquetas etiquetas--botones">
+            @for (d of dudas; track d) {
+              <li>
+                <button
+                  type="button"
+                  [attr.aria-pressed]="consulta() === d"
+                  (click)="buscarDuda(d)"
+                >
+                  {{ d }}
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+      @if (coincidencias().length) {
+        <section class="bloque">
+          <h4>
+            Zonas para «{{ consulta() }}» <span>{{ coincidencias().length }}</span>
+          </h4>
+          <ul class="donde">
+            @for (c of coincidencias(); track c.id) {
+              <li>
+                <button
+                  type="button"
+                  (click)="elegir(c.id)"
+                  (mouseenter)="hover.set(c.id)"
+                  (mouseleave)="hover.set(null)"
+                >
+                  <strong>{{ zonas[c.id].nombre }}</strong>
+                  <span>{{ c.motivo }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    }
+
+    <footer class="pie">
+      <p>{{ aviso }}</p>
+      <p>
+        Modelo: «<a
+          href="https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec"
+          target="_blank"
+          rel="noopener"
+          >Female Head Sculpt</a
+        >», de <a href="https://sketchfab.com/Aconear" target="_blank" rel="noopener">Aconear</a>,
+        con licencia
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
+          >CC BY 4.0</a
+        >
+        (simplificado y reorientado).
+      </p>
+    </footer>
+  </article>
+</div>

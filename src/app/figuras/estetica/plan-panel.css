@@ -1,0 +1,389 @@
+/* El panel del plan de tratamiento: va dentro de .info, que ya pone el cristal, el relleno y el desplazamiento */
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.ceja {
+  margin: 0;
+  font: 500 11px/1.2 var(--font-text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+h3 {
+  margin: 4px 0 6px;
+  font: 500 var(--step-title, 22px) / 1.1 var(--font-text);
+  letter-spacing: -0.02em;
+  color: var(--tono-titulo);
+}
+h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.suave {
+  margin: 0;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.bloque {
+  padding-top: 16px;
+  border-top: 1px solid var(--vidrio-borde);
+}
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* —— herramientas —— */
+.herr {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.herr button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 9px 4px 7px;
+  border-radius: 12px;
+  border: 1px solid var(--vidrio-borde);
+  background: var(--vidrio);
+  color: var(--texto);
+  font-size: 11.5px;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2);
+}
+.herr button[aria-pressed='true'] {
+  background: var(--texto);
+  border-color: var(--texto);
+  color: var(--fondo);
+}
+.pista {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--soft);
+}
+.fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.interruptor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.interruptor input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+}
+.sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--vidrio-borde);
+  background: var(--vidrio);
+  color: var(--texto);
+  font-size: 13px;
+}
+
+/* —— productos —— */
+.productos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.productos button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 11px 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--vidrio-borde);
+  background: var(--vidrio);
+  color: var(--texto);
+  font-size: 12.5px;
+}
+.productos button[aria-pressed='true'] {
+  border-color: var(--texto);
+  box-shadow: inset 0 0 0 1px var(--texto);
+  font-weight: 600;
+}
+i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border-radius: 50%;
+}
+.dosis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.dosis label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+input[type='number'] {
+  width: 64px;
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--vidrio-borde);
+  background: var(--vidrio-fuerte, var(--vidrio));
+  color: var(--texto);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* —— marcas —— */
+.cuenta {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--vidrio-fuerte, var(--vidrio));
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--soft);
+  text-align: center;
+}
+.marcas {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.marcas li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vidrio-borde) 60%, transparent);
+}
+.num {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.que {
+  display: grid;
+  min-width: 0;
+}
+.que strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.que small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--soft);
+}
+.cant {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--soft);
+}
+.cant input {
+  width: 58px;
+}
+.quitar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--soft);
+}
+.quitar svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* —— totales —— */
+.totales {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.totales li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 9px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--vidrio);
+  border: 1px solid var(--vidrio-borde);
+}
+.tn {
+  font-size: 13px;
+}
+.totales strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.env {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.env input {
+  width: 56px;
+  min-height: 26px;
+}
+
+/* —— datos del informe —— */
+.campos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.campo {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--soft);
+}
+.campo.ancho,
+.campo:first-child {
+  grid-column: 1 / -1;
+}
+.campo input,
+.campo textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--vidrio-borde);
+  background: var(--vidrio-fuerte, var(--vidrio));
+  color: var(--texto);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* —— acciones —— */
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vidrio-borde);
+}
+.primario {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--texto);
+  color: var(--fondo);
+  font-size: 14px;
+  font-weight: 600;
+}
+.acciones .sec {
+  min-height: 44px;
+}
+.aviso {
+  font-size: 12px;
+}
+@media (hover: hover) {
+  .herr button:not([aria-pressed='true']):hover,
+  .productos button:hover,
+  .sec:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--texto) 28%, transparent);
+  }
+  .quitar:hover {
+    color: var(--texto);
+    background: color-mix(in srgb, var(--texto) 8%, transparent);
+  }
+}
+@media (max-width: 560px) {
+  .herr button span {
+    font-size: 10.5px;
+  }
+  .marcas li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .cant {
+    grid-column: 2 / 3;
+  }
+  .quitar {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
