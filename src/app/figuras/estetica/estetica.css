@@ -491,7 +491,10 @@ canvas:focus-visible {
   margin: 0;
   padding: 8px 14px;
   border-radius: 999px;
-  white-space: nowrap;
+  /* en una línea si cabe; si no, en dos: en el móvil se cortaba por los lados */
+  width: max-content;
+  max-width: calc(100% - 24px);
+  text-align: center;
   font-size: 12px;
   color: var(--soft);
   background: var(--vidrio-flota);
@@ -1058,10 +1061,6 @@ canvas:focus-visible {
   }
   .pista {
     font-size: 11px;
-    white-space: normal;
-    text-align: center;
-    width: max-content;
-    max-width: calc(100% - 24px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1095,10 +1094,12 @@ canvas:focus-visible {
   z-index: 3;
   margin: 0;
   padding: 8px 14px;
-  border-radius: 999px;
+  border-radius: 20px;
   background: var(--vidrio-fuerte);
   border: 1px solid var(--vidrio-borde);
   font-size: var(--step-small);
   pointer-events: none;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  text-align: center;
 }

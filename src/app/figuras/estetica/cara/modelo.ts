@@ -49,6 +49,9 @@ export interface Recorte {
 export interface VistaTextura {
   /** punto de la cabeza (sin sesgo) → coordenada en el atlas (u a la derecha, v hacia abajo): 2 filas de 4 */
   A: number[];
+  /** la perspectiva de la foto: cuánto se acerca a la cámara un punto de la cabeza, en veces su distancia (x, y, z, constante), y el centro
+   *  de la imagen en el atlas (u, v). Sin ella (caras guardadas antes) la proyección es plana */
+  persp?: number[];
   /** hacia dónde está la cámara, en el marco de la cabeza */
   hacia: V3;
   /** el contorno de la cara en el atlas (u, v seguidos) */
@@ -58,7 +61,7 @@ export interface VistaTextura {
 }
 
 export interface CaraPaciente {
-  v: 1;
+  v: 2;
   creada: string;
   /** vistas que se usaron para la forma, de las que se capturaron */
   vistas: number;
@@ -77,8 +80,10 @@ export interface CaraPaciente {
 }
 
 export const LADO_ATLAS = 512;
-/** cuánto puede moverse un punto como mucho (unidades de la cabeza, ≈ 2,7 cm): una mala detección no rompe la cara */
-const MAX_DESPLAZ = 0.15;
+/** lo más que puede separarse la reconstrucción de un punto de su ancla para fiarse de esa ancla */
+export const SESGO_MAX = 0.06;
+/** cuánto puede moverse un punto como mucho (unidades de la cabeza, ≈ 3,6 cm): una mala detección no rompe la cara */
+const MAX_DESPLAZ = 0.2;
 /** los giros de los que se cogen fotos de la piel, por orden de importancia */
 const GIROS = [0, -25, 25, -50, 50]; // como mucho 6: el sombreador mezcla hasta 6 vistas
 
@@ -109,7 +114,7 @@ export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<C
     // la cámara mira por −z: su eje z, en el marco de la cabeza, apunta hacia ella
     const Rt = traspuesta(R);
     const hacia: V3 = [Rt[2], Rt[5], Rt[8]];
-    return { s, R, t, hacia, giro: (Math.atan2(hacia[0], hacia[2]) * 180) / Math.PI };
+    return { s, R, t, cerca0: c.s * tt[2], hacia, giro: (Math.atan2(hacia[0], hacia[2]) * 180) / Math.PI };
   });
   // las vistas para la piel: la más de frente y las más cercanas a los giros de GIROS, sin repetir, prefiriendo las nítidas
   const elegidas: number[] = [];
@@ -155,6 +160,10 @@ export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<C
       c.s * c.R[0] * au, c.s * c.R[1] * au, c.s * c.R[2] * au, (col + (c.t[0] - rx) / lado) / cols,
       -c.s * c.R[3] * av, -c.s * c.R[4] * av, -c.s * c.R[5] * av, (fila + (-c.t[1] - ry) / lado) / filas,
     ];
+    const F = rec.focal * Math.max(cap.ancho, cap.alto);
+    const persp = F
+      ? [(c.s * c.R[6]) / F, (c.s * c.R[7]) / F, (c.s * c.R[8]) / F, c.cerca0 / F, (col + (cap.ancho / 2 - rx) / lado) / cols, (fila + (cap.alto / 2 - ry) / lado) / filas]
+      : undefined;
     // el contorno, un poco más ancho que el de MediaPipe (llega a la frente y bajo la barbilla), en el atlas
     let cx = 0, cy = 0;
     for (const i of OVALO) {
@@ -167,11 +176,11 @@ export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<C
       const py = cy + (cap.uv[i * 2 + 1] - cy) * 1.04;
       ovalo.push((col + (px - rx) / lado) / cols, (fila + (py - ry) / lado) / filas);
     }
-    return { A, hacia: c.hacia, ovalo, giro: Math.round(c.giro) };
+    return { A, persp, hacia: c.hacia, ovalo, giro: Math.round(c.giro) };
   });
   return {
     cara: {
-      v: 1,
+      v: 2,
       creada: new Date().toISOString(),
       vistas: rec.camaras.filter(Boolean).length,
       capturadas: capturas.length,
@@ -194,11 +203,27 @@ export interface PielVertices {
   pesos: Float32Array;
 }
 
+/** dónde cae en el atlas un punto de la cabeza (u a la derecha, v hacia abajo) */
+export function proyectar(t: Pick<VistaTextura, 'A' | 'persp'>, x: number, y: number, z: number): [number, number] {
+  const { A, persp: p } = t;
+  const u = A[0] * x + A[1] * y + A[2] * z + A[3];
+  const v = A[4] * x + A[5] * y + A[6] * z + A[7];
+  if (!p) return [u, v];
+  const lejos = 1 - (p[0] * x + p[1] * y + p[2] * z + p[3]);
+  return [p[4] + (u - p[4]) / lejos, p[5] + (v - p[5]) / lejos];
+}
+
 /**
  * q: posición de cada vértice ya deformado y sin sesgo (donde lo ven las cámaras); nor: su normal en la cabeza deformada.
  * Cada vista pesa más cuanto más de frente mira la piel a su cámara, y nada fuera del contorno de la cara (con el borde difuminado).
  */
-export function piel(q: ArrayLike<number>, nor: ArrayLike<number>, cara: Pick<CaraPaciente, 'texturas' | 'cols' | 'filas'>): PielVertices {
+export function piel(
+  q: ArrayLike<number>,
+  nor: ArrayLike<number>,
+  cara: Pick<CaraPaciente, 'texturas' | 'cols' | 'filas'>,
+  /** los puntos de la cara (x, y, z seguidos): la piel no pasa de su lado */
+  puntos: ArrayLike<number>,
+): PielVertices {
   const nv = q.length / 3;
   const uv = new Float32Array(nv * 12);
   const pesos = new Float32Array(nv * 8);
@@ -208,24 +233,31 @@ export function piel(q: ArrayLike<number>, nor: ArrayLike<number>, cara: Pick<Ca
   const w = new Float64Array(6);
   for (let j = 0; j < nv; j++) {
     const x = q[j * 3], y = q[j * 3 + 1], z = q[j * 3 + 2];
+    // por debajo de la nariz y en el pliegue de las aletas no mira de frente ninguna foto: se coge la que mejor lo vea, o quedaban motas de
+    // porcelana en mitad de la cara
+    const hueco = Math.abs(x) < 0.16 && y > 0.05 && y < 0.24 && z > 0.36;
     let suma = 0;
     let alfa = 0;
     cara.texturas.forEach((t, k) => {
-      const A = t.A;
-      const u = A[0] * x + A[1] * y + A[2] * z + A[3];
-      const v = A[4] * x + A[5] * y + A[6] * z + A[7];
+      const [u, v] = proyectar(t, x, y, z);
       uv[j * 12 + k * 2] = u;
       uv[j * 12 + k * 2 + 1] = v;
       const mira = nor[j * 3] * t.hacia[0] + nor[j * 3 + 1] * t.hacia[1] + nor[j * 3 + 2] * t.hacia[2];
       w[k] = 0;
-      if (mira <= 0.08) return;
+      if (mira <= (hueco ? -0.6 : 0.08)) return;
       const dentro = dentroDifuminado(u * Wpx, v * Hpx, t.ovalo, Wpx, Hpx, difumina);
       if (dentro <= 0) return;
-      const m = Math.min(1, (mira - 0.08) / 0.3);
-      w[k] = dentro * m * mira ** 4;
+      const m = hueco ? 1 : Math.min(1, (mira - 0.08) / 0.3);
+      w[k] = dentro * m * (hueco ? Math.max(0.05, mira) : mira) ** 4;
       alfa = Math.max(alfa, dentro * m);
       suma += w[k];
     });
+    // el cuello queda detrás de la barbilla y cae dentro del contorno de la foto, pero ahí lo que se ve es la barba: lejos de la cara, nada
+    if (alfa > 0) {
+      let d2 = Infinity;
+      for (let i = 0; i < puntos.length; i += 3) d2 = Math.min(d2, (x - puntos[i]) ** 2 + (y - puntos[i + 1]) ** 2 + (z - puntos[i + 2]) ** 2);
+      alfa *= Math.max(0, Math.min(1, (0.115 - Math.sqrt(d2)) / 0.035));
+    }
     for (let k = 0; k < 6; k++) pesos[j * 8 + k] = suma > 0 && k < cara.texturas.length ? w[k] / suma : 0;
     pesos[j * 8 + 6] = alfa;
   }
@@ -259,28 +291,30 @@ export function confianzaDe(cab: AnclasCabeza): Float64Array {
   const c = new Float64Array(PUNTOS_CARA);
   for (let i = 0; i < PUNTOS_CARA; i++) {
     const b = Math.hypot(cab.anclas[i * 3] - cab.xCabeza[i * 3], cab.anclas[i * 3 + 1] - cab.xCabeza[i * 3 + 1], cab.anclas[i * 3 + 2] - cab.xCabeza[i * 3 + 2]);
-    c[i] = b < 0.06 ? 1 : b < 0.12 ? 0.25 : 0.03;
+    c[i] = b < SESGO_MAX ? 1 : b < SESGO_MAX * 2 ? 0.25 : 0.03;
   }
   return c;
 }
 
 // —— guardar en el navegador ——
 
-export const CLAVE_CARA = 'estetica-facial-cara-v1';
+export const CLAVE_CARA = 'estetica-facial-cara-v2';
+/** las de antes: medidas contra otras anclas y sin la forma del contorno ni de la nariz. No se pueden convertir: hay que repetir la captura */
+export const CLAVE_CARA_VIEJA = 'estetica-facial-cara-v1';
 
 export function leerCara(guardado: string | null): CaraPaciente | null {
   if (!guardado) return null;
   try {
     const c = JSON.parse(guardado) as CaraPaciente;
     const ok =
-      c?.v === 1 &&
+      c?.v === 2 &&
       Array.isArray(c.desplaz) &&
       c.desplaz.length === PUNTOS_CARA * 3 &&
       c.desplaz.every((x) => Number.isFinite(x)) &&
       Array.isArray(c.texturas) &&
       c.texturas.length >= 1 &&
       c.texturas.length <= 6 &&
-      c.texturas.every((t) => t.A?.length === 8 && t.hacia?.length === 3 && Array.isArray(t.ovalo)) &&
+      c.texturas.every((t) => t.A?.length === 8 && (!t.persp || t.persp.length === 6) && t.hacia?.length === 3 && Array.isArray(t.ovalo)) &&
       typeof c.atlas === 'string' &&
       c.atlas.startsWith('data:image/');
     return ok ? c : null;

@@ -20,6 +20,9 @@ export interface Vista {
   uv: ArrayLike<number>;
   /** 468 valores */
   z: ArrayLike<number>;
+  /** el tamaño de la imagen, si se sabe: con él se descuenta la perspectiva */
+  ancho?: number;
+  alto?: number;
 }
 
 /** Cómo ve la cámara la forma: (x, −y, −z) del píxel = s · R · X + t */
@@ -34,6 +37,8 @@ export interface Reconstruccion {
   X: Float64Array;
   /** una por vista; null en las descartadas */
   camaras: (Camara | null)[];
+  /** la focal con la que mejor casan las vistas, en veces el lado largo de la imagen; 0 = sin perspectiva */
+  focal: number;
   /** error medio en la imagen, en unidades de la forma (≈ fracción del tamaño de la cara) */
   error: number;
 }
@@ -94,12 +99,47 @@ function normalizar(X: Float64Array, n: number): void {
   for (let i = 0; i < n * 3; i++) X[i] /= r;
 }
 
-export function reconstruir(
-  vistas: Vista[],
-  triangulos: ArrayLike<number>,
-  /** confianza: un peso por punto (0–1): los del contorno de la cara, que en cada vista caen donde está la silueta, cuentan poco */
-  op: { vueltas?: number; pesoZ?: number; confianza?: ArrayLike<number> } = {},
-): Reconstruccion {
+interface Opciones {
+  vueltas?: number;
+  pesoZ?: number;
+  /** un peso por punto (0–1) */
+  confianza?: ArrayLike<number>;
+  /** la focal, si se sabe (veces el lado largo; 0 = sin perspectiva); si no, se busca */
+  focal?: number;
+}
+
+/** el contorno de la cara, de una sien a la otra pasando por la barbilla */
+export const CONTORNO = [251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21];
+const LADOS = new Set(CONTORNO);
+/**
+ * Los demás puntos cuentan cuanto más miran a la cámara; los del contorno, al revés: MediaPipe los pone en la silueta, así que donde de
+ * verdad miden es en la vista en que quedan de canto (la mandíbula, en la de frente: es la que da la anchura de la cara).
+ */
+const pesoLado = (nz: number): number => (nz < -0.3 ? 0.0004 : 0.15 + 0.85 * Math.exp(-((nz / 0.4) ** 2)));
+
+// Las focales que se prueban, en veces el lado largo. A la distancia de un selfi (unos 40 cm) la nariz sale un 10–15 % más grande de lo que
+// es y los lados de la cara, más pequeños. La de un móvil ronda 0,75; una foto recortada o hecha de lejos, mucho más. Se queda la que menos
+// error deja; con una sola vista, que no lo decide, la de un móvil.
+const FOCALES = [0.6, 0.75, 1, 1.5, 3, 0];
+
+export function reconstruir(vistas: Vista[], triangulos: ArrayLike<number>, op: Opciones = {}): Reconstruccion {
+  if (!vistas.every((v) => v.ancho && v.alto)) return ajustar(vistas, triangulos, op, 0);
+  if (op.focal !== undefined || vistas.length < 2) return ajustar(vistas, triangulos, op, op.focal ?? 0.75);
+  // descartar vistas no es un modo de ganar: cada una cuenta como un error grande
+  const nota = (r: Reconstruccion): number => r.error + (0.05 * r.camaras.filter((c) => !c).length) / vistas.length;
+  return FOCALES.map((f) => ajustar(vistas, triangulos, op, f)).reduce((a, b) => (nota(b) < nota(a) ? b : a));
+}
+
+/**
+ * Un punto de la imagen (x, −y) como se vería sin perspectiva: más cerca o más lejos del centro de la imagen según lo cerca que está de la
+ * cámara. cerca: cuánto sobresale hacia ella respecto al centro de la cara, en píxeles; la cara está a `focal` píxeles.
+ */
+export function sinPerspectiva(x: number, y: number, cerca: number, ancho: number, alto: number, focal: number): [number, number] {
+  const k = 1 - cerca / focal;
+  return [ancho / 2 + (x - ancho / 2) * k, -alto / 2 + (y + alto / 2) * k];
+}
+
+function ajustar(vistas: Vista[], triangulos: ArrayLike<number>, op: Opciones, focal: number): Reconstruccion {
   const n = PUNTOS_CARA;
   const F = vistas.length;
   // la z de la red pesa lo mismo en total se usen 1 o 40 vistas: con muchas, manda lo que se triangula
@@ -113,11 +153,13 @@ export function reconstruir(
   for (let i = 0; i < n; i++) X.set(medida(f0, i), i * 3);
   normalizar(X, n);
 
-  const medidas = vistas.map((v) => {
+  const crudas = vistas.map((v) => {
     const m = new Float64Array(n * 3);
     for (let i = 0; i < n; i++) m.set(medida(v, i), i * 3);
     return m;
   });
+  // lo medido sin perspectiva: se rehace en cada vuelta con la profundidad que ya se sabe de cada punto
+  const medidas = crudas.map((m) => m.slice());
   let camaras: (Camara | null)[] = vistas.map(() => null);
   const pesos = vistas.map(() => new Float64Array(n).fill(1));
   let error = 0;
@@ -139,12 +181,21 @@ export function reconstruir(
         }
         S = semejanza(X, mezcla, w0);
       }
+      if (focal) {
+        const { ancho = 0, alto = 0 } = vistas[f];
+        for (let i = 0; i < n; i++) {
+          const cerca = S.s * aplicar(S.R, X[i * 3], X[i * 3 + 1], X[i * 3 + 2])[2];
+          const p = sinPerspectiva(crudas[f][i * 3], crudas[f][i * 3 + 1], cerca, ancho, alto, focal * Math.max(ancho, alto));
+          m[i * 3] = p[0];
+          m[i * 3 + 1] = p[1];
+        }
+      }
       // cuánto mira cada punto a la cámara: la z de su normal ya girada
       let e = 0;
       let se = 0;
       for (let i = 0; i < n; i++) {
         const nz = aplicar(S.R, N[i * 3], N[i * 3 + 1], N[i * 3 + 2])[2];
-        const w = Math.max(0.02, Math.min(1, nz)) ** 2 * (op.confianza ? op.confianza[i] : 1);
+        const w = (LADOS.has(i) ? pesoLado(nz) : Math.max(0.02, Math.min(1, nz)) ** 2) * (op.confianza ? op.confianza[i] : 1);
         pesos[f][i] = w;
         const p = aplicar(S.R, X[i * 3], X[i * 3 + 1], X[i * 3 + 2]);
         const dx = S.s * p[0] + S.t[0] - m[i * 3];
@@ -199,7 +250,7 @@ export function reconstruir(
     }
     normalizar(X, n);
   }
-  return { X, camaras, error };
+  return { X, camaras, focal, error };
 }
 
 function resolver3(H: number[], g: number[]): V3 | null {

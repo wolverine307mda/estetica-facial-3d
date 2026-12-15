@@ -23,7 +23,7 @@ import { AVISO, FICHAS, ZONAS, type Intensidad, type Uso, type Zona } from './zo
 import { ZONAS_IDS, type Tercio, type ZonaId } from './zonas-ids';
 import { TERCIOS } from './zonas-malla';
 import { CapturaCara } from './cara/captura';
-import { CLAVE_CARA, leerCara, type CaraPaciente } from './cara/modelo';
+import { CLAVE_CARA, CLAVE_CARA_VIEJA, leerCara, type CaraPaciente } from './cara/modelo';
 
 type Modo = 'zonas' | 'tratamientos' | 'proporciones' | 'plan';
 type Estado = 'cargando' | 'listo' | 'fallo' | 'sin-3d';
@@ -51,6 +51,17 @@ const DUDAS = [
   'Cicatrices',
   'Caída del cabello',
 ];
+
+/** la cara guardada con el método anterior se borra (son fotos de una persona: no se quedan olvidadas en el navegador) y se dice */
+function retirarCaraVieja(): string {
+  try {
+    if (!localStorage.getItem(CLAVE_CARA_VIEJA)) return '';
+    localStorage.removeItem(CLAVE_CARA_VIEJA);
+    return 'Ahora la cabeza toma la forma de la cara: vuelve a capturarla para verla.';
+  } catch {
+    return '';
+  }
+}
 
 // «Estética facial»: la cabeza en 3D en el centro; se gira, se acerca y, al tocar una zona, la cámara vuela hasta ella y el panel cuenta
 // qué es, qué suele preocupar, qué músculos hay debajo y qué tratamientos se usan, de menos a más invasivo. Tres modos: por zonas, por
@@ -111,7 +122,7 @@ export class Estetica {
   /** se puede comparar con la cabeza de porcelana sin perder la cara */
   protected readonly verCara = signal(true);
   protected readonly poniendoCara = signal(false);
-  protected readonly avisoCara = signal('');
+  protected readonly avisoCara = signal(retirarCaraVieja());
   private colaCara: Promise<void> = Promise.resolve();
   protected readonly enPlan = computed(() => this.modo() === 'plan');
   protected readonly quieto =
@@ -143,6 +154,7 @@ export class Estetica {
   })();
 
   constructor() {
+    if (this.avisoCara()) setTimeout(() => this.avisoCara.set(''), 12000); // tapa los mandos: se quita solo
     // la escena refleja el estado: qué se resalta, qué luz y si gira sola
     effect(() => {
       const m = {
@@ -271,6 +283,7 @@ export class Estetica {
   protected caraLista(c: CaraPaciente): void {
     this.caraPaciente.set(c);
     this.verCara.set(true);
+    this.avisoCara.set('');
     try {
       localStorage.setItem(CLAVE_CARA, JSON.stringify(c));
     } catch {

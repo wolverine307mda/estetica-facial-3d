@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.1.2 · 15-12-2026
+
+- **La cabeza toma de verdad la forma de la cara.** La mandíbula y los lados no se movían: sus puntos estaban mal enganchados a la cabeza y se descartaban. Anclas regeneradas.
+- El perfil de la nariz se mide en las fotos de lado, donde acaba la piel y empieza el fondo.
+- Se descuenta la perspectiva de las fotos hechas de cerca y la deformación va en dos niveles, sin arrugas.
+- Sin motas de porcelana alrededor de la nariz ni piel en el cuello; los avisos ya no se cortan en el móvil.
+- Las caras guardadas con versiones anteriores se borran y hay que repetir la captura.
+
 ## 1.1.1 · 15-12-2026
 
 - La cámara ya no se queda en negro sin avisar (visto en un iPhone con la web instalada): se enciende antes de cargar el detector, se reintenta una vez y, si no llega imagen, lo dice y ofrece grabar o subir un vídeo.

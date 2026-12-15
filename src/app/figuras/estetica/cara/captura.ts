@@ -395,12 +395,16 @@ export class CapturaCara {
     this.progreso.set(1);
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const [{ componer }, { ANCLAS_CABEZA }] = await Promise.all([import('./modelo'), import('./anclas-cabeza')]);
+      const [{ componer }, { ANCLAS_CABEZA }, { afinarNariz }] = await Promise.all([import('./modelo'), import('./anclas-cabeza'), import('./nariz')]);
       const { capturas, imagenes } = this.coleccion.todas();
       const { cara, recortes } = componer(capturas, ANCLAS_CABEZA);
       if (!cara.texturas.length) throw new Error('No ha quedado ninguna foto de la cara clara.');
       const atlas = pintarAtlas(recortes, imagenes, cara.cols, cara.filas);
-      this.lista.emit({ ...cara, atlas });
+      // la nariz, con su perfil medido en las fotos de lado
+      const g = atlas.getContext('2d')!;
+      const fotos = recortes.map((r) => g.getImageData(r.col * LADO_ATLAS, r.fila * LADO_ATLAS, LADO_ATLAS, LADO_ATLAS));
+      afinarNariz(cara, recortes, fotos, ANCLAS_CABEZA);
+      this.lista.emit({ ...cara, atlas: atlas.toDataURL('image/jpeg', 0.86) });
       this.cerrar();
     } catch (e) {
       this.fallo(e, 'No se pudo reconstruir la cara');
@@ -446,8 +450,8 @@ export class CapturaCara {
   }
 }
 
-/** el atlas: cada recorte de cara en su casilla de LADO_ATLAS px, en JPEG */
-function pintarAtlas(recortes: Recorte[], imagenes: (HTMLCanvasElement | null)[], cols: number, filas: number): string {
+/** el atlas: cada recorte de cara en su casilla de LADO_ATLAS px */
+function pintarAtlas(recortes: Recorte[], imagenes: (HTMLCanvasElement | null)[], cols: number, filas: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = cols * LADO_ATLAS;
   c.height = filas * LADO_ATLAS;
@@ -459,5 +463,5 @@ function pintarAtlas(recortes: Recorte[], imagenes: (HTMLCanvasElement | null)[]
     if (!img) continue;
     g.drawImage(img, r.x, r.y, r.lado, r.lado, r.col * LADO_ATLAS, r.fila * LADO_ATLAS, LADO_ATLAS, LADO_ATLAS);
   }
-  return c.toDataURL('image/jpeg', 0.86);
+  return c;
 }

@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import { semejanza, type V3 } from './algebra';
-import type { Deteccion, Detector } from './detector';
-import { confianzaDe, type AnclasCabeza, type Captura } from './modelo';
+import type { Detector } from './detector';
+import { confianzaDe, SESGO_MAX, type AnclasCabeza, type Captura } from './modelo';
 import { PUNTOS_CARA, reconstruir } from './reconstruir';
 
 // Se usa una vez por modelo de cabeza (y otra vez si se cambia): dónde caen los 468 puntos de MediaPipe sobre nuestra cabeza.
@@ -71,7 +71,6 @@ export async function anclarCabeza(
   const capturas: Captura[] = [];
   const centro = new T.Vector3(0, 0.15, 0.1);
   const diag: unknown[] = [];
-  let frontal: Deteccion | null = null;
   (window as unknown as { anclasDiag?: unknown }).anclasDiag = diag;
   for (const [k, v] of vistas.entries()) {
     progreso?.(`Vista ${k + 1} de ${vistas.length}`);
@@ -87,7 +86,6 @@ export async function anclarCabeza(
     diag.push({ ...v, cara: !!det, giroMp: det ? Math.round(det.giro) : null });
     if (!det) continue;
     capturas.push({ uv: det.uv, z: det.z, ancho: L, alto: L, nitidez: 1 });
-    if (!v.giro && !v.cabeceo) frontal = det;
     const pos = leer(matPos);
     const nor = leer(matNor);
     const haciaCam = new T.Vector3();
@@ -148,9 +146,8 @@ export async function anclarCabeza(
             else triangulos.push(a, c, b);
           }
   progreso?.('Reconstruyendo la cabeza con el mismo método');
-  // la cabeza es simétrica: cada punto se promedia con el reflejo de su pareja (la del otro lado en la vista de frente)
-  if (!frontal) throw new Error('La vista de frente no tiene cara');
-  const pares = parejas(frontal);
+  // la cabeza es simétrica: cada punto se promedia con el reflejo de su pareja
+  const pares = parejas(triangulos);
   simetrizar(suma, pares);
   // dos pasadas: la primera dice qué puntos son poco fiables (los de la silueta), la segunda ya los pesa poco
   let xCabeza: number[] = [];
@@ -168,6 +165,9 @@ export async function anclarCabeza(
     simetrizar(xCabeza, pares);
     confianza = confianzaDe({ anclas: suma, xCabeza, triangulos });
   }
+  const p = geo.attributes['position'];
+  anclarLados(suma, xCabeza, Float32Array.from({ length: p.count * 3 }, (_, i) => p.getComponent(Math.floor(i / 3), i % 3)));
+  simetrizar(suma, pares);
   destino.dispose();
   [mat, matPos, matNor].forEach((m) => m.dispose());
   renderer.dispose();
@@ -175,23 +175,75 @@ export async function anclarCabeza(
   return { anclas: [...suma], xCabeza, triangulos };
 }
 
-/** la pareja de cada punto al otro lado de la cara (o él mismo, en la línea media), con la vista de frente de una cabeza simétrica */
-function parejas(d: Deteccion): Int32Array {
-  const cx = (d.uv[168 * 2] + d.uv[152 * 2]) / 2; // entre los ojos y la barbilla: el eje de la cara
-  const p = new Int32Array(PUNTOS_CARA);
-  for (let i = 0; i < PUNTOS_CARA; i++) {
-    const x = 2 * cx - d.uv[i * 2];
-    const y = d.uv[i * 2 + 1];
-    let min = Infinity;
-    for (let j = 0; j < PUNTOS_CARA; j++) {
-      const e = Math.hypot(d.uv[j * 2] - x, d.uv[j * 2 + 1] - y);
-      if (e < min) {
-        min = e;
-        p[i] = j;
-      }
+/** los puntos de la línea media de la cara, de la frente a la barbilla: son su propio reflejo */
+const LINEA_MEDIA = [10, 151, 9, 8, 168, 6, 197, 195, 5, 4, 1, 19, 94, 2, 164, 0, 11, 12, 13, 14, 15, 16, 17, 18, 200, 199, 175, 152];
+
+/**
+ * La pareja de cada punto al otro lado de la cara, por cómo están unidos: se parte de la línea media y se avanza triángulo a triángulo por
+ * los dos lados a la vez. (Por cercanía en la foto de frente no vale: allí los de la mandíbula se tapan unos a otros y se cruzaban las
+ * parejas.)
+ */
+export function parejas(triangulos: ArrayLike<number>): Int32Array {
+  const p = new Int32Array(PUNTOS_CARA).fill(-1);
+  for (const i of LINEA_MEDIA) p[i] = i;
+  // el tercer punto de los triángulos de cada arista
+  const tercero = new Map<number, number[]>();
+  const clave = (a: number, b: number): number => Math.min(a, b) * 1000 + Math.max(a, b);
+  for (let t = 0; t < triangulos.length; t += 3)
+    for (const [a, b, c] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) {
+      const k = clave(triangulos[t + a], triangulos[t + b]);
+      tercero.set(k, [...(tercero.get(k) ?? []), triangulos[t + c]]);
+    }
+  const cola: [number, number][] = [];
+  const unir = (a: number, b: number): void => {
+    if (p[a] >= 0 || p[b] >= 0) return;
+    p[a] = b;
+    p[b] = a;
+  };
+  for (const [k, l] of tercero) {
+    const a = Math.floor(k / 1000), b = k % 1000;
+    if (p[a] === a && p[b] === b && l.length === 2) {
+      unir(l[0], l[1]);
+      cola.push([a, l[0]], [b, l[0]]);
     }
   }
+  const vistas = new Set<number>();
+  for (let q = 0; q < cola.length; q++) {
+    const [a, b] = cola[q];
+    if (vistas.has(clave(a, b))) continue;
+    vistas.add(clave(a, b));
+    const l = tercero.get(clave(a, b)) ?? [];
+    const r = tercero.get(clave(p[a], p[b])) ?? [];
+    // lo que falta a cada lado de la arista, si no hay duda de cuál es
+    const libresL = l.filter((c) => p[c] < 0);
+    const libresR = r.filter((c) => p[c] < 0);
+    if (libresL.length === 1 && libresR.length === 1) unir(libresL[0], libresR[0]);
+    for (const c of l) if (p[c] >= 0) cola.push([a, c], [b, c]);
+  }
+  for (let i = 0; i < PUNTOS_CARA; i++) if (p[i] < 0) p[i] = i;
   return p;
+}
+
+/**
+ * Los puntos de los lados (mandíbula, sienes) MediaPipe los pone justo en la silueta: el píxel que les toca cae en el fondo, en el cuello o
+ * en la otra mejilla, y el ancla salía de cualquier sitio. La reconstrucción, en cambio, los deja pegados a la piel: su ancla es el vértice
+ * de la cabeza más cercano.
+ */
+function anclarLados(anclas: Float64Array, xCabeza: ArrayLike<number>, pos: ArrayLike<number>): void {
+  for (let i = 0; i < PUNTOS_CARA; i++) {
+    const [x, y, z] = [xCabeza[i * 3], xCabeza[i * 3 + 1], xCabeza[i * 3 + 2]];
+    if (Math.hypot(anclas[i * 3] - x, anclas[i * 3 + 1] - y, anclas[i * 3 + 2] - z) < SESGO_MAX) continue;
+    let min = Infinity;
+    let mejor = 0;
+    for (let j = 0; j < pos.length; j += 3) {
+      const d = Math.hypot(pos[j] - x, pos[j + 1] - y, pos[j + 2] - z);
+      if (d < min) {
+        min = d;
+        mejor = j;
+      }
+    }
+    for (let k = 0; k < 3; k++) anclas[i * 3 + k] = pos[mejor + k];
+  }
 }
 
 /** cada punto, la media de él y el reflejo (x → −x) de su pareja, si la pareja es mutua */
