@@ -5,7 +5,7 @@
   padding: 0;
   border: 1px solid var(--vidrio-borde);
   border-radius: var(--radio-xl, 22px);
-  background: var(--tarjeta);
+  background: linear-gradient(var(--tarjeta), var(--tarjeta)) var(--fondo); /* con los fondos de cristal la tarjeta es translúcida y se veía la página debajo */
   color: var(--texto);
   box-shadow: var(--sombra-flota, 0 20px 60px rgb(0 0 0 / 0.4));
   overflow: auto;
@@ -22,6 +22,8 @@
     margin: 0;
     border-radius: 0;
     border: 0;
+    /* a pantalla completa en la app instalada: ni debajo de la hora ni de la barra de abajo */
+    padding: var(--seguro-arriba, env(safe-area-inset-top, 0px)) 0 env(safe-area-inset-bottom, 0px);
   }
 }
 .vh {
@@ -128,7 +130,7 @@ button,
 .acciones > .principal {
   background: var(--brand);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-brand, #fff);
   font-weight: 600;
 }
 .acciones > button:disabled,
@@ -200,7 +202,7 @@ progress {
   position: relative;
   margin: 8px 20px 0;
   aspect-ratio: 3 / 4;
-  max-height: calc(100dvh - 260px);
+  max-height: calc(100dvh - 260px - var(--seguro-arriba, env(safe-area-inset-top, 0px)) - env(safe-area-inset-bottom, 0px));
   border-radius: 18px;
   overflow: hidden;
   background: #000;

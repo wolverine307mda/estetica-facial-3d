@@ -11,10 +11,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { CASILLAS, Coleccion } from './coleccion';
-import { nitidez, type Detector } from './detector';
+import { nitidez, type Deteccion, type Detector } from './detector';
 import { LADO_ATLAS, type CaraPaciente, type Recorte } from './modelo';
 
 type Paso = 'inicio' | 'preparando' | 'camara' | 'analizando' | 'error';
+
+/** lo que se espera a que la cámara dé imagen antes de volver a encenderla (o de rendirse) */
+const ESPERA_IMAGEN = 6000;
+const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** una cabeza inventada vista desde 9 ángulos (la de porcelana con las zonas pintadas, la nariz más grande y la mandíbula más ancha):
  *  para probar sin cámara ni fotos de nadie */
@@ -44,6 +48,8 @@ export class CapturaCara {
   protected readonly frontal = signal(true);
   protected readonly llenas = signal<boolean[]>(new Array(CASILLAS).fill(false));
   protected readonly hayCara = signal(false);
+  /** el detector se carga con la cámara ya a la vista: mientras tanto se dice */
+  protected readonly conDetector = signal(false);
   protected readonly mensaje = signal('');
   protected readonly progreso = signal(0);
   /** el arco de casillas en pantalla: con la cámara de delante la imagen va en espejo y el arco también */
@@ -59,6 +65,7 @@ export class CapturaCara {
     return l[c] && l.slice(0, c).some(Boolean) && l.slice(c + 1).some(Boolean);
   });
   protected readonly indicacion = computed(() => {
+    if (!this.conDetector()) return 'Preparando el detector de caras…';
     if (!this.hayCara()) return 'Pon la cara dentro del óvalo, con buena luz';
     const l = this.llenas();
     const c = (CASILLAS - 1) / 2;
@@ -73,7 +80,11 @@ export class CapturaCara {
   private coleccion = new Coleccion();
   private flujo: MediaStream | null = null;
   private detector: Detector | null = null;
+  private modoDetector = '';
+  private preparacion = 0;
   private bucle = 0;
+  /** cambia al encender o apagar la cámara: lo que quede a medias de un encendido anterior se da por anulado */
+  private intento = 0;
   private vivo = true;
 
   constructor() {
@@ -111,27 +122,84 @@ export class CapturaCara {
   // —— con la cámara ——
 
   protected async camara(): Promise<void> {
+    const n = ++this.intento;
+    this.hayCara.set(false);
+    this.conDetector.set(false);
     this.paso.set('preparando');
-    this.mensaje.set('Encendiendo la cámara y preparando el detector…');
+    this.mensaje.set('Encendiendo la cámara…');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no deja usar la cámara (hace falta HTTPS).');
-      const [flujo] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          video: { facingMode: this.frontal() ? 'user' : 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false,
-        }),
-        this.prepararDetector('video'),
-      ]);
-      this.flujo = flujo;
-      this.paso.set('camara');
-      await new Promise((r) => requestAnimationFrame(r)); // que exista el <video>
-      const v = this.video()!.nativeElement;
-      v.srcObject = flujo;
-      await v.play();
+      // primero la imagen y después el detector: compilarlo ocupa la página y en el iPhone dejaba la cámara encendida y la pantalla en negro
+      if (!(await this.encender(n, false)) && !(await this.encender(n, true))) {
+        if (n !== this.intento) return;
+        throw new Error(`la cámara está encendida pero no llega la imagen. Graba un vídeo girando la cabeza y súbelo (${this.estadoCamara()}).`);
+      }
+      if (n !== this.intento) return;
       this.mirar();
+      await pausa(50); // que se pinte el primer fotograma
+      await this.prepararDetector('video');
+      if (n === this.intento) this.conDetector.set(true);
     } catch (e) {
-      this.fallo(e, 'No se pudo usar la cámara');
+      if (n === this.intento) this.fallo(e, 'No se pudo usar la cámara');
     }
+  }
+
+  /** pide la cámara y espera a que dé imagen de verdad; false si no llega (o si ya no hace falta). En la app instalada en el iPhone a veces
+   *  se enciende y no manda nada: la segunda vez se pide sin tamaño, por si era eso */
+  private async encender(n: number, otraVez: boolean): Promise<boolean> {
+    if (n !== this.intento) return false;
+    if (otraVez) {
+      this.apagar();
+      await pausa(400);
+    }
+    const lado = { facingMode: this.frontal() ? 'user' : 'environment' };
+    const flujo = await navigator.mediaDevices.getUserMedia({
+      video: otraVez ? lado : { ...lado, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+    if (n !== this.intento) {
+      flujo.getTracks().forEach((t) => t.stop()); // se cerró mientras se pedía permiso: que no se quede encendida
+      return false;
+    }
+    this.flujo = flujo;
+    flujo.getVideoTracks()[0].onended = () => {
+      if (n === this.intento && this.paso() === 'camara') this.fallo(new Error('se ha apagado. Vuelve a encenderla.'), 'No se pudo seguir con la cámara');
+    };
+    this.paso.set('camara');
+    for (let i = 0; i < 20 && !this.video(); i++) await pausa(20); // que exista el <video>
+    const v = this.video()?.nativeElement;
+    if (!v) return false;
+    // por código: puestos como atributos en la plantilla, «muted» no siempre cuenta, y sin él iOS no reproduce
+    v.muted = true;
+    v.autoplay = true;
+    v.playsInline = true;
+    v.srcObject = flujo;
+    return this.esperarImagen(v, n);
+  }
+
+  /** true en cuanto un fotograma trae algo que no sea negro. play() no se espera: en iOS puede no contestar nunca */
+  private async esperarImagen(v: HTMLVideoElement, n: number): Promise<boolean> {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    const fin = performance.now() + ESPERA_IMAGEN;
+    while (performance.now() < fin && n === this.intento) {
+      if (v.paused) v.play().catch(() => undefined);
+      if (v.readyState >= 2 && v.videoWidth) {
+        g.drawImage(v, 0, 0, 16, 16);
+        const px = g.getImageData(0, 0, 16, 16).data;
+        for (let i = 0; i < px.length; i += 4) if (Math.max(px[i], px[i + 1], px[i + 2]) > 12) return true;
+      }
+      await pausa(120);
+    }
+    return false;
+  }
+
+  /** para el aviso de error: con esto se sabe en qué se ha quedado */
+  private estadoCamara(): string {
+    const v = this.video()?.nativeElement;
+    const t = this.flujo?.getVideoTracks()[0];
+    return `vídeo ${v?.readyState ?? '-'}/${v?.videoWidth ?? 0}×${v?.videoHeight ?? 0}${v?.paused ? ' parado' : ''}, cámara ${t?.readyState ?? '-'}${t?.muted ? ' sin señal' : ''}`;
   }
 
   protected async cambiarCamara(): Promise<void> {
@@ -145,34 +213,73 @@ export class CapturaCara {
   private mirar(): void {
     const v = this.video()?.nativeElement;
     const capa = this.capa()?.nativeElement;
-    if (!v || !capa || !this.detector || !this.vivo) return;
+    if (!v || !capa || !this.vivo) return;
+    const g = capa.getContext('2d')!;
+    let visto = -1;
+    let fallos = 0;
+    let d: Deteccion | null = null;
     const paso = (): void => {
       if (this.paso() !== 'camara') return;
       this.bucle = requestAnimationFrame(paso);
-      if (v.readyState < 2 || !v.videoWidth) return;
+      if (v.paused) v.play().catch(() => undefined); // iOS lo para al salir de la app y volver
+      if (v.readyState < 2 || !v.videoWidth || v.currentTime === visto) return;
+      visto = v.currentTime;
       const W = v.videoWidth;
       const H = v.videoHeight;
-      const d = this.detector!.detectar(v, W, H, performance.now());
-      this.hayCara.set(!!d);
       if (capa.width !== W) capa.width = W;
       if (capa.height !== H) capa.height = H;
-      const g = capa.getContext('2d')!;
-      g.clearRect(0, 0, W, H);
+      // la imagen se pinta también aquí: así se ve aunque el navegador no muestre el <video>
+      g.drawImage(v, 0, 0, W, H);
+      if (!this.conDetector() || !this.detector) return;
+      try {
+        d = this.detector.detectar(v, W, H, performance.now());
+        fallos = 0;
+      } catch (e) {
+        d = null;
+        if (++fallos === 3) {
+          fallos = 0;
+          void this.alProcesador(e);
+        }
+      }
+      this.hayCara.set(!!d);
       if (!d) return;
       // unos cuantos puntos de la malla encima de la cara: se ve que la está siguiendo
       g.fillStyle = 'rgba(255, 255, 255, 0.75)';
       const r = Math.max(1.5, W / 500);
       for (let i = 0; i < 468; i += 3) g.fillRect(d.uv[i * 2] - r / 2, d.uv[i * 2 + 1] - r / 2, r, r);
-      const k = this.coleccion.anadir(d, v, () => nitidez(v, d));
+      const cara = d;
+      const k = this.coleccion.anadir(cara, v, () => nitidez(v, cara));
       if (k >= 0 && !this.llenas()[k]) this.llenas.set(this.coleccion.llenas());
       if (this.llenas().slice(1, CASILLAS - 1).every(Boolean)) void this.terminar(); // de −52° a 52°: suficiente
     };
+    cancelAnimationFrame(this.bucle);
     this.bucle = requestAnimationFrame(paso);
   }
 
+  /** la tarjeta gráfica no puede con el detector: se sigue con el procesador, y si ya era él, se dice */
+  private async alProcesador(e: unknown): Promise<void> {
+    if (this.modoDetector === 'video-cpu') return this.fallo(e, 'El detector de caras no funciona en este navegador');
+    const n = this.intento;
+    this.conDetector.set(false);
+    try {
+      await this.prepararDetector('video', true);
+      if (n === this.intento) this.conDetector.set(true);
+    } catch (otro) {
+      if (n === this.intento) this.fallo(otro, 'El detector de caras no funciona en este navegador');
+    }
+  }
+
   private pararCamara(): void {
+    this.intento++;
     cancelAnimationFrame(this.bucle);
-    this.flujo?.getTracks().forEach((t) => t.stop());
+    this.apagar();
+  }
+
+  private apagar(): void {
+    this.flujo?.getTracks().forEach((t) => {
+      t.onended = null;
+      t.stop();
+    });
     this.flujo = null;
     const v = this.video()?.nativeElement;
     if (v) v.srcObject = null;
@@ -247,10 +354,16 @@ export class CapturaCara {
     v.preload = 'auto';
     v.src = url;
     try {
+      // con los metadatos basta: iOS no carga la imagen (loadeddata) hasta que se reproduce o se salta a un punto
       await new Promise<void>((res, rej) => {
-        v.onloadeddata = () => res();
-        v.onerror = () => rej(new Error(`El vídeo ${f.name} no se puede abrir en este navegador`));
+        const no = (): void => rej(new Error(`El vídeo ${f.name} no se puede abrir en este navegador`));
+        v.onloadedmetadata = () => res();
+        v.onerror = no;
+        setTimeout(no, 20000);
+        v.load();
       });
+      await Promise.race([v.play().catch(() => undefined), pausa(1500)]);
+      v.pause();
       const c = document.createElement('canvas');
       const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
       c.width = Math.round(v.videoWidth * k);
@@ -259,8 +372,9 @@ export class CapturaCara {
       const dur = Number.isFinite(v.duration) ? v.duration : 10;
       const paso = Math.max(0.1, dur / 90);
       for (let t = 0; t < dur && this.vivo; t += paso) {
+        const llega = new Promise<boolean>((r) => (v.onseeked = () => r(true)));
         v.currentTime = t;
-        await new Promise((r) => (v.onseeked = r));
+        if (!(await Promise.race([llega, pausa(3000).then(() => false)]))) continue; // un punto que no carga no para lo demás
         g.drawImage(v, 0, 0, c.width, c.height);
         const d = this.detector!.detectar(c, c.width, c.height);
         if (d) this.coleccion.anadir(d, c, () => nitidez(c, d));
@@ -298,11 +412,17 @@ export class CapturaCara {
     this.cerrar();
   }
 
-  private async prepararDetector(modo: 'foto' | 'video'): Promise<void> {
+  private async prepararDetector(modo: 'foto' | 'video', soloProcesador = false): Promise<void> {
+    const clave = soloProcesador ? `${modo}-cpu` : modo;
+    if (this.detector && (this.modoDetector === clave || (!soloProcesador && this.modoDetector === `${modo}-cpu`))) return; // sirve el que hay
+    const n = ++this.preparacion;
     this.detector?.cerrar();
     this.detector = null;
     const { crearDetector } = await import('./detector');
-    this.detector = await crearDetector(modo);
+    const nuevo = await crearDetector(modo, soloProcesador);
+    if (n !== this.preparacion || !this.vivo) return nuevo.cerrar(); // entretanto se pidió otro
+    this.detector = nuevo;
+    this.modoDetector = clave;
   }
 
   private fallo(e: unknown, titulo: string): void {

@@ -53,7 +53,7 @@
     }
     @case ('camara') {
       <div class="visor" [class.espejo]="frontal()">
-        <video #video playsinline muted></video>
+        <video #video playsinline muted autoplay></video>
         <canvas #capa></canvas>
         <div class="ovalo" aria-hidden="true"></div>
         <ol class="arco" aria-label="Ángulos capturados">
@@ -84,7 +84,13 @@
       <div class="cuerpo">
         <p class="fallo" role="alert">{{ mensaje() }}</p>
         <div class="acciones">
-          <button type="button" class="principal" (click)="paso.set('inicio')">Volver</button>
+          @if (permiso()) {
+            <label class="boton principal">
+              Grabar o subir un vídeo
+              <input type="file" accept="video/*,image/*" multiple (change)="archivos($event)" />
+            </label>
+          }
+          <button type="button" (click)="paso.set('inicio')">Volver</button>
         </div>
       </div>
     }

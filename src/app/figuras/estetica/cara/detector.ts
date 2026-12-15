@@ -26,7 +26,7 @@ export interface Detector {
 }
 
 /** «foto» para imágenes sueltas; «video» para la cámara o un vídeo (sigue la cara de un fotograma al siguiente, más rápido y estable) */
-export async function crearDetector(modo: 'foto' | 'video'): Promise<Detector> {
+export async function crearDetector(modo: 'foto' | 'video', soloProcesador = false): Promise<Detector> {
   const mp = await import('@mediapipe/tasks-vision');
   const archivos = await mp.FilesetResolver.forVisionTasks(new URL('mediapipe', document.baseURI).href);
   const opciones = (delegate: 'GPU' | 'CPU') => ({
@@ -36,7 +36,7 @@ export async function crearDetector(modo: 'foto' | 'video'): Promise<Detector> {
     outputFacialTransformationMatrixes: true,
   });
   // en la tarjeta gráfica si se puede; si no (sin WebGL2), en el procesador
-  const fl: FaceLandmarker = await mp.FaceLandmarker.createFromOptions(archivos, opciones('GPU')).catch(() =>
+  const fl: FaceLandmarker = await mp.FaceLandmarker.createFromOptions(archivos, opciones(soloProcesador ? 'CPU' : 'GPU')).catch(() =>
     mp.FaceLandmarker.createFromOptions(archivos, opciones('CPU')),
   );
   let ultimo = -1;

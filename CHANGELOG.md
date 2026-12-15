@@ -1,5 +1,11 @@
 # Cambios
 
+## 1.1.1 · 15-12-2026
+
+- La cámara ya no se queda en negro sin avisar (visto en un iPhone con la web instalada): se enciende antes de cargar el detector, se reintenta una vez y, si no llega imagen, lo dice y ofrece grabar o subir un vídeo.
+- Los vídeos subidos no dependen de que el navegador los cargue antes de reproducirlos (iOS).
+- El diálogo de captura respeta la zona de la hora y la barra de abajo en el móvil.
+
 ## 1.1.0 · 15-12-2026
 
 **Cara del paciente:** la cabeza toma la forma y la piel del paciente a partir de un vídeo girando la cabeza, de varias fotos o de una sola.
