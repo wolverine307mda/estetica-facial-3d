@@ -1,0 +1,92 @@
+<dialog #dialogo class="captura" aria-labelledby="captura-titulo" (close)="alCerrar()">
+  <header>
+    <h3 id="captura-titulo">Cara del paciente</h3>
+    <button type="button" class="cerrar" (click)="cerrar()" aria-label="Cerrar">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
+  </header>
+
+  @switch (paso()) {
+    @case ('inicio') {
+      <div class="cuerpo">
+        <p>
+          Pon la forma y la piel del paciente sobre la cabeza 3D: las zonas, el plan y el PDF siguen funcionando igual, pero sobre su cara.
+          Lo mejor es un <strong>vídeo girando la cabeza despacio</strong> de un lado a otro; también valen varias fotos (de frente y de
+          los dos lados) o una sola de frente, con menos detalle.
+        </p>
+        <ul class="consejos">
+          <li>Luz suave de frente, sin sombras fuertes ni contraluz.</li>
+          <li>Pelo recogido, sin gafas, cara relajada y boca cerrada.</li>
+          <li>Que la cabeza gire, no la cámara: unos 50° a cada lado.</li>
+        </ul>
+        <label class="permiso">
+          <input type="checkbox" [checked]="permiso()" (change)="permiso.set($any($event.target).checked)" />
+          <span>El paciente ha dado su consentimiento para usar su imagen en esta consulta.</span>
+        </label>
+        <div class="acciones">
+          <button type="button" class="principal" [disabled]="!permiso()" (click)="camara()">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
+            </svg>
+            Usar la cámara
+          </button>
+          <label class="boton" [class.apagado]="!permiso()">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg>
+            Subir fotos o vídeo
+            <input type="file" accept="image/*,video/*" multiple [disabled]="!permiso()" (change)="archivos($event)" />
+          </label>
+        </div>
+        <p class="privado">
+          Las imágenes se procesan en este dispositivo y no se envían a ningún sitio. La primera vez se descarga el detector de caras de
+          MediaPipe (unos 8 MB, de Google). La cara se guarda solo en este navegador.
+        </p>
+        <button type="button" class="enlace" (click)="ejemplo()">
+          ¿Sin paciente a mano? Prueba con una cabeza de ejemplo (9 vistas inventadas)
+        </button>
+        @if (hay()) {
+          <button type="button" class="enlace quitar" (click)="quitarCara()">Quitar la cara actual y volver a la cabeza de porcelana</button>
+        }
+      </div>
+    }
+    @case ('preparando') {
+      <div class="cuerpo centro" role="status"><span class="girando" aria-hidden="true"></span>{{ mensaje() }}</div>
+    }
+    @case ('camara') {
+      <div class="visor" [class.espejo]="frontal()">
+        <video #video playsinline muted></video>
+        <canvas #capa></canvas>
+        <div class="ovalo" aria-hidden="true"></div>
+        <ol class="arco" aria-label="Ángulos capturados">
+          @for (c of arco(); track c.k) {
+            <li [class.lleno]="c.lleno"><span class="vh">{{ c.lleno ? 'capturado' : 'falta' }}</span></li>
+          }
+        </ol>
+      </div>
+      <p class="indicacion" role="status" aria-live="polite">{{ indicacion() }}</p>
+      <div class="acciones">
+        <button type="button" (click)="cambiarCamara()">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4zM9 12l3-3 3 3M12 9v7" />
+          </svg>
+          Cambiar de cámara
+        </button>
+        <button type="button" class="principal" [disabled]="!basta()" (click)="terminar()">Terminar ({{ cuantas() }}/9)</button>
+      </div>
+    }
+    @case ('analizando') {
+      <div class="cuerpo centro" role="status">
+        <span class="girando" aria-hidden="true"></span>
+        <p>{{ mensaje() }}</p>
+        <progress [value]="progreso()" max="1"></progress>
+      </div>
+    }
+    @case ('error') {
+      <div class="cuerpo">
+        <p class="fallo" role="alert">{{ mensaje() }}</p>
+        <div class="acciones">
+          <button type="button" class="principal" (click)="paso.set('inicio')">Volver</button>
+        </div>
+      </div>
+    }
+  }
+</dialog>

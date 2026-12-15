@@ -23,3 +23,5 @@ El modelo **no** está bajo la licencia MIT del código: se redistribuye bajo CC
 
 - [three.js](https://threejs.org) (MIT): la escena 3D, `GLTFLoader` y `OrbitControls`.
 - [Angular](https://angular.dev) (MIT).
+- [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0): `@mediapipe/tasks-vision`, el detector de puntos de la cara. Su motor (`vision_wasm_internal.*`) se sirve con la aplicación desde `node_modules`.
+- **Modelo «Face Landmarker»** de Google ([página del modelo, con su ficha y sus condiciones](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker)): no está en este repositorio; se descarga de `storage.googleapis.com` la primera vez que se usa la cara del paciente.

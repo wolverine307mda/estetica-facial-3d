@@ -6,6 +6,7 @@ Datos inventados: no corresponden a ninguna persona.
 |---|---|
 | `plan-ejemplo.json` | Un plan de tratamiento completo en el formato de `localStorage` (ver [docs/03-plan-y-pdf.md](../docs/03-plan-y-pdf.md)). Lleva 13 marcas: toxina en frente, entrecejo y patas de gallo; ácido hialurónico en labios y surcos; hidroxiapatita en el contorno mandibular; polinucleótidos en ojeras y mesoterapia en mejillas. |
 | `plan-ejemplo.pdf` | El PDF que sale de ese plan con «Descargar PDF». |
+| `vistas-prueba/` | 9 vistas de una cabeza inventada (de −55° a 55°): la de porcelana pintada por zonas, con la nariz un 35 % más grande y la mandíbula un 12 % más ancha. Sirven para probar la «cara del paciente» sin fotos de nadie: en el diálogo, «Prueba con una cabeza de ejemplo», o súbelas con «Subir fotos o vídeo». Se generan en `#/anclar` (ver [docs/06-cara-del-paciente.md](../docs/06-cara-del-paciente.md)). |
 
 Cómo cargarlo:
 

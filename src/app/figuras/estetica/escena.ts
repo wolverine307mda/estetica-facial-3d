@@ -5,6 +5,8 @@ import { ZONAS_IDS, type ZonaId } from './zonas-ids';
 import { biseccion, campo, contorno as contornoDe, fronteras } from './fronteras';
 import type { FotoPlan } from './informe';
 import { PRODUCTO, type Herramienta, type MarcaPlan } from './plan';
+import type { CaraPaciente } from './cara/modelo';
+import type { FormaCara } from './cara/aplicar';
 
 type Tres = typeof import('three');
 
@@ -35,6 +37,8 @@ export interface EscenaCara {
   plan(marcas: MarcaPlan[], visible: boolean): void;
   /** la cara de frente y de los dos lados con las marcas numeradas, en JPEG cuadrado, para el PDF */
   fotos(numeros: Map<string, number>, fondo: string): Promise<FotoPlan[]>;
+  /** pone la cara del paciente (forma y piel) sobre la cabeza, o la quita con null */
+  cara(c: CaraPaciente | null): Promise<void>;
   liberar(): void;
 }
 
@@ -152,8 +156,23 @@ export async function montarCara(
     }, 10),
   );
   const SEPARA = 0.0025; // las líneas, un pelo por fuera de la piel para que no parpadeen
+  // lo que se ve: la cabeza de siempre o, con la cara del paciente, la deformada (las zonas y las fronteras son las mismas: cada vértice
+  // sigue siendo el mismo, solo que movido)
+  let posVis: Float32Array = posArr;
+  let norVis: Float32Array = norArr;
+  let forma: FormaCara | null = null;
   const linea = (dentro: (e: number) => boolean): Float32Array =>
-    contornoDe(front, indices, zonas, dentro, posArr, norArr, SEPARA);
+    contornoDe(front, indices, zonas, dentro, posVis, norVis, SEPARA);
+  /** un punto (y su normal) de la cabeza de siempre, donde se ve ahora */
+  const verP = (x: number, y: number, z: number): [number, number, number] => (forma ? forma.deformar(x, y, z) : [x, y, z]);
+  const verN = (p: [number, number, number], n: [number, number, number]): [number, number, number] => {
+    if (!forma) return n;
+    const a = forma.deformar(...p);
+    const b = forma.deformar(p[0] + n[0] * 0.01, p[1] + n[1] * 0.01, p[2] + n[2] * 0.01);
+    const d: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const l = Math.hypot(...d) || 1;
+    return [d[0] / l, d[1] / l, d[2] / l];
+  };
 
   // lo que tiñe la GPU: dentro/fuera de la zona elegida, de la que está bajo el ratón y del grupo de la búsqueda (con su peso)
   const aSel = new T.BufferAttribute(new Float32Array(nv).fill(-1), 1);
@@ -172,6 +191,14 @@ export async function montarCara(
   aPlanCol.setUsage(T.DynamicDrawUsage);
   geo.setAttribute('aPlan', aPlan);
   geo.setAttribute('aPlanCol', aPlanCol);
+  // la piel del paciente: hasta 6 vistas por vértice (su sitio en el atlas y su peso) y cuánto se ve la foto; en ceros sin cara
+  const bufUv = new T.InterleavedBuffer(new Float32Array(nv * 12), 12);
+  const bufPeso = new T.InterleavedBuffer(new Float32Array(nv * 8), 8);
+  geo.setAttribute('aCaraA', new T.InterleavedBufferAttribute(bufUv, 4, 0));
+  geo.setAttribute('aCaraB', new T.InterleavedBufferAttribute(bufUv, 4, 4));
+  geo.setAttribute('aCaraC', new T.InterleavedBufferAttribute(bufUv, 4, 8));
+  geo.setAttribute('aCaraPA', new T.InterleavedBufferAttribute(bufPeso, 4, 0));
+  geo.setAttribute('aCaraPB', new T.InterleavedBufferAttribute(bufPeso, 4, 4));
   const campos = new Map<number, Float32Array>(); // el de cada zona sola, según se piden
   const campoDe = (z: number): Float32Array => {
     let d = campos.get(z);
@@ -209,6 +236,8 @@ export async function montarCara(
     uTiempo: { value: 0 },
     uAcento: { value: new T.Color(op.acento) },
     uPlan: { value: 0 },
+    uCara: { value: 0 },
+    tCara: { value: null as THREE.Texture | null },
   };
   const mat = new T.MeshPhysicalMaterial({
     color: 0xe8e4de,
@@ -232,6 +261,16 @@ export async function montarCara(
         attribute float aFuerza;
         attribute float aPlan;
         attribute vec3 aPlanCol;
+        attribute vec4 aCaraA;
+        attribute vec4 aCaraB;
+        attribute vec4 aCaraC;
+        attribute vec4 aCaraPA;
+        attribute vec4 aCaraPB;
+        varying vec4 vCaraA;
+        varying vec4 vCaraB;
+        varying vec4 vCaraC;
+        varying vec4 vCaraPA;
+        varying vec4 vCaraPB;
         varying float vSel;
         varying float vHover;
         varying float vPeso;
@@ -243,7 +282,8 @@ export async function montarCara(
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vSel = aSel; vHover = aHover; vPeso = aPeso; vFuerza = aFuerza; vPlan = aPlan; vPlanCol = aPlanCol;`,
+        vSel = aSel; vHover = aHover; vPeso = aPeso; vFuerza = aFuerza; vPlan = aPlan; vPlanCol = aPlanCol;
+        vCaraA = aCaraA; vCaraB = aCaraB; vCaraC = aCaraC; vCaraPA = aCaraPA; vCaraPB = aCaraPB;`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -252,6 +292,13 @@ export async function montarCara(
         uniform float uTiempo;
         uniform vec3 uAcento;
         uniform float uPlan;
+        uniform float uCara;
+        uniform sampler2D tCara;
+        varying vec4 vCaraA;
+        varying vec4 vCaraB;
+        varying vec4 vCaraC;
+        varying vec4 vCaraPA;
+        varying vec4 vCaraPB;
         varying float vPlan;
         varying vec3 vPlanCol;
         varying float vSel;
@@ -264,6 +311,13 @@ export async function montarCara(
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
+        // la piel del paciente: la mezcla de las vistas que mejor ven este punto, fundida con la porcelana fuera de la cara
+        if (uCara > 0.5) {
+          vec3 piel = texture2D(tCara, vCaraA.xy).rgb * vCaraPA.x + texture2D(tCara, vCaraA.zw).rgb * vCaraPA.y
+            + texture2D(tCara, vCaraB.xy).rgb * vCaraPA.z + texture2D(tCara, vCaraB.zw).rgb * vCaraPA.w
+            + texture2D(tCara, vCaraC.xy).rgb * vCaraPB.x + texture2D(tCara, vCaraC.zw).rgb * vCaraPB.y;
+          diffuseColor.rgb = mix(diffuseColor.rgb, piel, clamp(vCaraPB.z, 0.0, 1.0));
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vPlanCol, dentro(vPlan) * uPlan * 0.6);
         float pulso = 0.5 + 0.5 * sin(uTiempo * 2.6);
         float w = max(max(dentro(vSel) * (0.78 + 0.22 * pulso), dentro(vHover) * 0.5), dentro(vPeso) * vFuerza * 0.82);
@@ -368,15 +422,14 @@ export async function montarCara(
       }
       const mat = matDe(color);
       for (const lado of lados(m)) {
+        // las marcas se guardan en la cabeza de siempre y se pintan donde se ve cada punto
         const pts: THREE.Vector3[] = [];
-        for (let i = 0; i + 2 < m.puntos.length; i += 3)
-          pts.push(
-            new T.Vector3(
-              (m.puntos[i] + m.normales[i] * FUERA) * lado,
-              m.puntos[i + 1] + m.normales[i + 1] * FUERA,
-              m.puntos[i + 2] + m.normales[i + 2] * FUERA,
-            ),
-          );
+        for (let i = 0; i + 2 < m.puntos.length; i += 3) {
+          const p: [number, number, number] = [m.puntos[i] * lado, m.puntos[i + 1], m.puntos[i + 2]];
+          const v = verP(...p);
+          const n = verN(p, [m.normales[i] * lado, m.normales[i + 1], m.normales[i + 2]]);
+          pts.push(new T.Vector3(v[0] + n[0] * FUERA, v[1] + n[1] * FUERA, v[2] + n[2] * FUERA));
+        }
         if (m.tipo === 'punto' && pts.length) {
           const b = new T.Mesh(geoBola, mat);
           b.position.copy(pts[0]);
@@ -565,8 +618,21 @@ export async function montarCara(
     const h = rayo.intersectObject(cabeza, false)[0];
     if (!h?.face) return null;
     // la zona del punto exacto tocado (con la misma regla que dibuja las fronteras), no la del primer vértice del triángulo
-    const q = cabeza.worldToLocal(h.point.clone());
-    const n = h.face.normal.clone().normalize();
+    let q = cabeza.worldToLocal(h.point.clone());
+    let n = h.face.normal.clone().normalize();
+    if (forma) {
+      // con la cara del paciente, el mismo sitio del triángulo en la cabeza de siempre: ahí se guardan las marcas
+      const V = (arr: Float32Array, i: number): THREE.Vector3 => new T.Vector3(arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]);
+      const { a, b, c } = h.face;
+      const bar = T.Triangle.getBarycoord(q, V(posVis, a), V(posVis, b), V(posVis, c), new T.Vector3());
+      if (bar) {
+        const A = V(posArr, a);
+        const B = V(posArr, b);
+        const C = V(posArr, c);
+        q = A.clone().multiplyScalar(bar.x).add(B.clone().multiplyScalar(bar.y)).add(C.clone().multiplyScalar(bar.z));
+        n = new T.Triangle(A, B, C).getNormal(new T.Vector3());
+      }
+    }
     const z = zonaEn(q.x, q.y, q.z, n.x, n.y, n.z);
     return { pos: [q.x, q.y, q.z], nor: [n.x, n.y, n.z], zona: z >= 0 ? ZONAS_IDS[z] : null };
   };
@@ -635,8 +701,9 @@ export async function montarCara(
       if (m.tipo === 'zona') continue;
       for (const lado of lados(m))
         for (let i = 0; i + 2 < m.puntos.length; i += 3) {
-          v.set(m.puntos[i] * lado, m.puntos[i + 1], m.puntos[i + 2]);
-          n.set(m.normales[i] * lado, m.normales[i + 1], m.normales[i + 2]);
+          const p: [number, number, number] = [m.puntos[i] * lado, m.puntos[i + 1], m.puntos[i + 2]];
+          v.set(...verP(...p));
+          n.set(...verN(p, [m.normales[i] * lado, m.normales[i + 1], m.normales[i + 2]]));
           if (n.dot(camara.position.clone().sub(v)) <= 0) continue;
           v.project(camara);
           const d = Math.hypot(((v.x + 1) / 2) * r.width + r.left - x, ((1 - v.y) / 2) * r.height + r.top - y);
@@ -723,7 +790,7 @@ export async function montarCara(
   const centro = new T.Vector3(0, 0.1, 0);
   const moverEtiqueta = (): void => {
     if (!sel) return;
-    ancla.set(...ANCLA[sel]);
+    ancla.set(...verP(...ANCLA[sel]));
     // la normal aproximada del ancla: desde el centro de la cabeza hacia fuera
     haciaCam.copy(camara.position).sub(ancla).normalize();
     const fuera = ancla.clone().sub(centro).normalize();
@@ -800,15 +867,14 @@ export async function montarCara(
           const d = new T.Vector3(...p).sub(centroCabeza).normalize();
           return [d.x, d.y, d.z];
         };
-        anclas.push({ p: a, n: fuera(a) });
-        if (Math.abs(a[0]) > 0.01) anclas.push({ p: [-a[0], a[1], a[2]], n: fuera([-a[0], a[1], a[2]]) });
+        anclas.push({ p: verP(...a), n: fuera(a) });
+        if (Math.abs(a[0]) > 0.01) anclas.push({ p: verP(-a[0], a[1], a[2]), n: fuera([-a[0], a[1], a[2]]) });
       } else {
         const k = Math.floor(m.puntos.length / 6) * 3; // en las líneas, el punto del medio
-        for (const lado of lados(m))
-          anclas.push({
-            p: [m.puntos[k] * lado, m.puntos[k + 1], m.puntos[k + 2]],
-            n: [m.normales[k] * lado, m.normales[k + 1], m.normales[k + 2]],
-          });
+        for (const lado of lados(m)) {
+          const p: [number, number, number] = [m.puntos[k] * lado, m.puntos[k + 1], m.puntos[k + 2]];
+          anclas.push({ p: verP(...p), n: verN(p, [m.normales[k] * lado, m.normales[k + 1], m.normales[k + 2]]) });
+        }
       }
       for (const a of anclas) {
         v.set(...a.p);
@@ -994,8 +1060,55 @@ export async function montarCara(
         }),
       );
     },
+    async cara(c) {
+      let nueva: FormaCara | null = null;
+      let tex: THREE.Texture | null = null;
+      if (c) {
+        const [{ formaDeCara }, img] = await Promise.all([
+          import('./cara/aplicar'),
+          new Promise<HTMLImageElement>((res, rej) => {
+            const i = new Image();
+            i.onload = () => res(i);
+            i.onerror = () => rej(new Error('El atlas de la piel no se puede leer'));
+            i.src = c.atlas;
+          }),
+        ]);
+        nueva = await formaDeCara(c, posArr, indices);
+        tex = new T.Texture(img);
+        tex.flipY = false; // las coordenadas del atlas van con v hacia abajo, como la imagen
+        tex.colorSpace = T.SRGBColorSpace;
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        tex.needsUpdate = true;
+      }
+      uni.tCara.value?.dispose();
+      uni.tCara.value = tex;
+      uni.uCara.value = nueva ? 1 : 0;
+      forma = nueva;
+      posVis = nueva ? nueva.pos : posArr;
+      norVis = nueva ? nueva.nor : norArr;
+      // las posiciones y normales del archivo pueden ir intercaladas: se copian una a una
+      for (let i = 0; i < nv; i++) {
+        pos.setXYZ(i, posVis[i * 3], posVis[i * 3 + 1], posVis[i * 3 + 2]);
+        nor.setXYZ(i, norVis[i * 3], norVis[i * 3 + 1], norVis[i * 3 + 2]);
+      }
+      pos.needsUpdate = nor.needsUpdate = true;
+      (bufUv.array as Float32Array).set(nueva ? nueva.uv : new Float32Array(nv * 12));
+      (bufPeso.array as Float32Array).set(nueva ? nueva.pesos : new Float32Array(nv * 8));
+      bufUv.needsUpdate = bufPeso.needsUpdate = true;
+      geo.computeBoundingSphere();
+      geo.boundingBox = null;
+      // con piel, menos velo de porcelana
+      mat.sheen = nueva ? 0.12 : 0.35;
+      mat.clearcoat = nueva ? 0.05 : 0.12;
+      // las líneas y las marcas, otra vez sobre la superficie nueva
+      mapaHecho = false;
+      if (mapa.visible) hacerMapa();
+      if (geoContorno.attributes['position']) trazarContorno(selPuesta);
+      pintarPlan(marcasPlan, grupoPlan.visible);
+    },
     liberar() {
       cancelAnimationFrame(raf);
+      uni.tCara.value?.dispose();
       canvas.removeEventListener('pointerdown', alBajarTrazo, { capture: true });
       canvas.removeEventListener('pointermove', alMoverTrazo);
       canvas.removeEventListener('pointerup', alSoltarTrazo);

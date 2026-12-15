@@ -131,6 +131,10 @@
       </div>
     }
 
+    @if (poniendoCara() || avisoCara()) {
+      <p class="aviso-cara" role="status">{{ avisoCara() || 'Poniendo la cara del paciente…' }}</p>
+    }
+
     <div class="herramientas" role="toolbar" aria-label="Vista">
       <div class="luces" role="radiogroup" aria-label="Luz">
         <button
@@ -205,6 +209,31 @@
             </svg>
           }
         </button>
+        }
+        <button
+          type="button"
+          class="icono"
+          (click)="abrirCaptura()"
+          title="Cara del paciente: desde la cámara, fotos o un vídeo"
+          aria-label="Cara del paciente"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10h.01M15 10h.01M9.5 15a3.5 3.5 0 0 0 5 0" />
+          </svg>
+        </button>
+        @if (caraPaciente()) {
+          <button
+            type="button"
+            class="icono"
+            [attr.aria-pressed]="verCara()"
+            (click)="verCara.set(!verCara())"
+            [title]="verCara() ? 'Ver la cabeza de porcelana' : 'Ver la cara del paciente'"
+            aria-label="Ver la cara del paciente"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
+            </svg>
+          </button>
         }
         <button
           type="button"
@@ -553,3 +582,5 @@
     </footer>
   </article>
 </div>
+
+<app-captura-cara [hay]="!!caraPaciente()" (lista)="caraLista($event)" (quitar)="quitarCara()" />

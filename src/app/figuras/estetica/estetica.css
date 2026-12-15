@@ -1085,3 +1085,20 @@ canvas:focus-visible {
 .lateral > * {
   flex-shrink: 0;
 }
+
+/* el aviso mientras se pone la cara del paciente (tarda un segundo) o si algo falla */
+.aviso-cara {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  translate: -50% 0;
+  z-index: 3;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--vidrio-fuerte);
+  border: 1px solid var(--vidrio-borde);
+  font-size: var(--step-small);
+  pointer-events: none;
+  white-space: nowrap;
+}

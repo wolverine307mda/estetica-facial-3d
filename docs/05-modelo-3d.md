@@ -27,3 +27,4 @@ La atribución aparece también dentro de la aplicación (al pie del panel) y en
 4. **Simplifícalo** a unos 100 000–150 000 triángulos (`gltf-transform simplify`) y guarda en `.glb` sin compresión.
 5. **Vuelve a medir los puntos de referencia** de `zonas-malla.ts` (`PUNTOS`, líneas del pelo, esqueletos, `ANCLA`, `ENFOQUE`, `TERCIOS`, `QUINTOS`) sobre la nueva malla y ajusta `zonas-malla.spec.ts`.
 6. Cambia `MODELO` en `escena.ts` (con una versión nueva en el nombre) y añade su atribución.
+7. **Vuelve a medir los puntos de MediaPipe** sobre la cabeza nueva para la cara del paciente: `#/anclar` → «Generar», y sustituye `cara/anclas-cabeza.ts` (ver [docs/06-cara-del-paciente.md](06-cara-del-paciente.md#volver-a-medir-la-cabeza-genérica)).

@@ -15,7 +15,11 @@
           "options": {
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
-            "assets": [{ "glob": "**/*", "input": "public" }],
+            "assets": [
+              { "glob": "**/*", "input": "public" },
+              { "glob": "vision_wasm_internal.*", "input": "node_modules/@mediapipe/tasks-vision/wasm", "output": "mediapipe" },
+              { "glob": "*.jpg", "input": "ejemplos/vistas-prueba", "output": "ejemplos/vistas-prueba" }
+            ],
             "styles": ["src/styles.css"]
           },
           "configurations": {

@@ -22,6 +22,8 @@ import type { EscenaCara, Luz } from './escena';
 import { AVISO, FICHAS, ZONAS, type Intensidad, type Uso, type Zona } from './zonas-catalogo';
 import { ZONAS_IDS, type Tercio, type ZonaId } from './zonas-ids';
 import { TERCIOS } from './zonas-malla';
+import { CapturaCara } from './cara/captura';
+import { CLAVE_CARA, leerCara, type CaraPaciente } from './cara/modelo';
 
 type Modo = 'zonas' | 'tratamientos' | 'proporciones' | 'plan';
 type Estado = 'cargando' | 'listo' | 'fallo' | 'sin-3d';
@@ -57,7 +59,7 @@ const DUDAS = [
 // y sale un PDF con la cara marcada y los viales. Con «reducir movimiento» no gira sola ni vuela: salta.
 @Component({
   selector: 'app-estetica',
-  imports: [RouterLink, PlanPanel, PlanBarra],
+  imports: [RouterLink, PlanPanel, PlanBarra, CapturaCara],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './estetica.html',
   styleUrl: './estetica.css',
@@ -68,6 +70,7 @@ export class Estetica {
   private readonly etiqueta = viewChild.required<ElementRef<HTMLElement>>('etiqueta');
   private readonly globo = viewChild.required<ElementRef<HTMLElement>>('globo');
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
+  private readonly captura = viewChild.required(CapturaCara);
   private readonly destruir = inject(DestroyRef);
   private escena: EscenaCara | null = null;
 
@@ -103,6 +106,13 @@ export class Estetica {
   /** el plan de tratamiento (modo «Plan») */
   protected readonly plan = new PlanEstado();
   protected readonly generando = signal(false);
+  /** la cara del paciente (forma y piel sacadas de su vídeo o sus fotos), si se ha capturado; se guarda en este navegador */
+  protected readonly caraPaciente = signal<CaraPaciente | null>(leerCara(leerGuardado(CLAVE_CARA)));
+  /** se puede comparar con la cabeza de porcelana sin perder la cara */
+  protected readonly verCara = signal(true);
+  protected readonly poniendoCara = signal(false);
+  protected readonly avisoCara = signal('');
+  private colaCara: Promise<void> = Promise.resolve();
   protected readonly enPlan = computed(() => this.modo() === 'plan');
   protected readonly quieto =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -169,6 +179,11 @@ export class Estetica {
       this.escena?.girar(gira);
     });
     effect(() => guardarGiroSolo(this.giroSolo()));
+    // la cara del paciente sobre la cabeza (o la de porcelana)
+    effect(() => {
+      const c = this.verCara() ? this.caraPaciente() : null;
+      if (this.escena) this.ponerEnEscena(c);
+    });
     // la cámara va a la zona elegida, o vuelve a la vista general
     effect(() => {
       const id = this.sel();
@@ -225,12 +240,52 @@ export class Estetica {
             proporciones: this.modo() === 'proporciones',
           });
           if (this.sel()) escena.enfocar(this.sel());
+          if (this.caraPaciente() && this.verCara()) this.ponerEnEscena(this.caraPaciente());
         })
         .catch((e: unknown) => {
           if (vivo)
             this.estado.set((e as Error)?.constructor?.name === 'SinWebGL' ? 'sin-3d' : 'fallo');
         });
     });
+  }
+
+  /** pone (o quita) la cara en la escena, en orden: si se pide otra antes de acabar, va detrás */
+  private ponerEnEscena(c: CaraPaciente | null): void {
+    const escena = this.escena;
+    if (!escena) return;
+    this.poniendoCara.set(!!c);
+    this.colaCara = this.colaCara
+      .then(() => escena.cara(c))
+      .catch(() => {
+        this.avisoCara.set('No se pudo poner la cara del paciente.');
+        setTimeout(() => this.avisoCara.set(''), 5000);
+      })
+      .finally(() => this.poniendoCara.set(false));
+  }
+
+  protected abrirCaptura(): void {
+    this.captura().abrir();
+  }
+
+  /** la cara recién capturada: se ve y se guarda (si cabe en el almacenamiento del navegador) */
+  protected caraLista(c: CaraPaciente): void {
+    this.caraPaciente.set(c);
+    this.verCara.set(true);
+    try {
+      localStorage.setItem(CLAVE_CARA, JSON.stringify(c));
+    } catch {
+      this.avisoCara.set('La cara no cabe en el almacenamiento del navegador: se verá solo hasta que cierres la página.');
+      setTimeout(() => this.avisoCara.set(''), 6000);
+    }
+  }
+
+  protected quitarCara(): void {
+    this.caraPaciente.set(null);
+    try {
+      localStorage.removeItem(CLAVE_CARA);
+    } catch {
+      /* sin almacenamiento */
+    }
   }
 
   /** tocar la cara: elige la zona (o la suelta si se toca fuera); cualquier toque para el recorrido */
@@ -388,5 +443,13 @@ export class Estetica {
 
   protected puntos(n: Intensidad): number[] {
     return [1, 2, 3].map((i) => (i <= n ? 1 : 0));
+  }
+}
+
+function leerGuardado(clave: string): string | null {
+  try {
+    return localStorage.getItem(clave);
+  } catch {
+    return null;
   }
 }
