@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
 import { semejanza, type V3 } from './algebra';
 import type { Detector } from './detector';
-import { confianzaDe, SESGO_MAX, type AnclasCabeza, type Captura } from './modelo';
-import { PUNTOS_CARA, reconstruir } from './reconstruir';
+import { confianzaDe, type AnclasCabeza, type Captura } from './modelo';
+import { normales, PUNTOS_CARA, reconstruir } from './reconstruir';
 
 // Se usa una vez por modelo de cabeza (y otra vez si se cambia): dónde caen los 468 puntos de MediaPipe sobre nuestra cabeza.
 // Se pinta la cabeza desde varios ángulos, MediaPipe busca la cara en cada imagen y, para cada punto, se mira qué hay en ese píxel con
@@ -165,8 +165,9 @@ export async function anclarCabeza(
     simetrizar(xCabeza, pares);
     confianza = confianzaDe({ anclas: suma, xCabeza, triangulos });
   }
-  const p = geo.attributes['position'];
-  anclarLados(suma, xCabeza, Float32Array.from({ length: p.count * 3 }, (_, i) => p.getComponent(Math.floor(i / 3), i % 3)));
+  const suelta = (b: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array =>
+    Float32Array.from({ length: b.count * 3 }, (_, i) => b.getComponent(Math.floor(i / 3), i % 3));
+  pegar(suma, xCabeza, normales(xCabeza, triangulos), suelta(geo.attributes['position']), suelta(geo.attributes['normal']));
   simetrizar(suma, pares);
   destino.dispose();
   [mat, matPos, matNor].forEach((m) => m.dispose());
@@ -224,19 +225,23 @@ export function parejas(triangulos: ArrayLike<number>): Int32Array {
   return p;
 }
 
+/** lo que puede separarse el ancla de lo reconstruido para darla por buena (unidades de la cabeza, ≈ 2 mm) */
+const PEGADA = 0.012;
+
 /**
- * Los puntos de los lados (mandíbula, sienes) MediaPipe los pone justo en la silueta: el píxel que les toca cae en el fondo, en el cuello o
- * en la otra mejilla, y el ancla salía de cualquier sitio. La reconstrucción, en cambio, los deja pegados a la piel: su ancla es el vértice
- * de la cabeza más cercano.
+ * El píxel que le toca a un punto engaña donde la cara se tapa a sí misma: los de los lados caen en el fondo o en el cuello, y los de las
+ * aletas de la nariz, en el dorso (o la media de varias vistas, por dentro de la piel). La reconstrucción, en cambio, los deja pegados a su
+ * sitio: su ancla es el vértice más cercano que mire hacia el mismo lado. Con las aletas mal puestas, ensanchar la nariz no hacía nada.
  */
-function anclarLados(anclas: Float64Array, xCabeza: ArrayLike<number>, pos: ArrayLike<number>): void {
+export function pegar(anclas: Float64Array, xCabeza: ArrayLike<number>, nX: ArrayLike<number>, pos: ArrayLike<number>, nor: ArrayLike<number>): void {
   for (let i = 0; i < PUNTOS_CARA; i++) {
     const [x, y, z] = [xCabeza[i * 3], xCabeza[i * 3 + 1], xCabeza[i * 3 + 2]];
-    if (Math.hypot(anclas[i * 3] - x, anclas[i * 3 + 1] - y, anclas[i * 3 + 2] - z) < SESGO_MAX) continue;
+    if (Math.hypot(anclas[i * 3] - x, anclas[i * 3 + 1] - y, anclas[i * 3 + 2] - z) < PEGADA) continue;
     let min = Infinity;
     let mejor = 0;
     for (let j = 0; j < pos.length; j += 3) {
-      const d = Math.hypot(pos[j] - x, pos[j + 1] - y, pos[j + 2] - z);
+      const mira = nor[j] * nX[i * 3] + nor[j + 1] * nX[i * 3 + 1] + nor[j + 2] * nX[i * 3 + 2];
+      const d = Math.hypot(pos[j] - x, pos[j + 1] - y, pos[j + 2] - z) + 0.02 * (1 - mira);
       if (d < min) {
         min = d;
         mejor = j;

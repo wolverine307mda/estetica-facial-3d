@@ -39,6 +39,8 @@ export interface EscenaCara {
   fotos(numeros: Map<string, number>, fondo: string): Promise<FotoPlan[]>;
   /** pone la cara del paciente (forma y piel) sobre la cabeza, o la quita con null */
   cara(c: CaraPaciente | null): Promise<void>;
+  /** la cabeza de siempre: posiciones y triángulos */
+  malla(): { pos: Float32Array; indices: ArrayLike<number> };
   liberar(): void;
 }
 
@@ -1060,6 +1062,7 @@ export async function montarCara(
         }),
       );
     },
+    malla: () => ({ pos: posArr, indices }),
     async cara(c) {
       let nueva: FormaCara | null = null;
       let tex: THREE.Texture | null = null;

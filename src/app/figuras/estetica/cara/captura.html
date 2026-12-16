@@ -17,7 +17,8 @@
         <ul class="consejos">
           <li>Luz suave de frente, sin sombras fuertes ni contraluz.</li>
           <li>Pelo recogido, sin gafas, cara relajada y boca cerrada.</li>
-          <li>Que la cabeza gire, no la cámara: unos 50° a cada lado.</li>
+          <li>Que la cabeza gire, no la cámara: unos 50° a cada lado o más. Al final, barbilla arriba, para ver la papada.</li>
+          <li>Cuello despejado y un fondo que no sea del color de la piel: de ahí salen el perfil de la nariz y la papada.</li>
         </ul>
         <label class="permiso">
           <input type="checkbox" [checked]="permiso()" (change)="permiso.set($any($event.target).checked)" />
@@ -60,6 +61,10 @@
           @for (c of arco(); track c.k) {
             <li [class.lleno]="c.lleno"><span class="vh">{{ c.lleno ? 'capturado' : 'falta' }}</span></li>
           }
+          <li class="arriba" [class.lleno]="arriba()">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 8l4-4 4 4" /></svg>
+            <span class="vh">barbilla arriba: {{ arriba() ? 'capturado' : 'falta' }}</span>
+          </li>
         </ol>
       </div>
       <p class="indicacion" role="status" aria-live="polite">{{ indicacion() }}</p>
@@ -70,7 +75,7 @@
           </svg>
           Cambiar de cámara
         </button>
-        <button type="button" class="principal" [disabled]="!basta()" (click)="terminar()">Terminar ({{ cuantas() }}/9)</button>
+        <button type="button" class="principal" [disabled]="!basta()" (click)="terminar()">Terminar ({{ cuantas() }}/10)</button>
       </div>
     }
     @case ('analizando') {

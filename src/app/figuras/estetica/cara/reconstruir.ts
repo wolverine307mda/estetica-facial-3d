@@ -23,6 +23,8 @@ export interface Vista {
   /** el tamaño de la imagen, si se sabe: con él se descuenta la perspectiva */
   ancho?: number;
   alto?: number;
+  /** con la barbilla arriba: su silueta no es la de la mandíbula, así que los puntos del contorno no cuentan */
+  arriba?: boolean;
 }
 
 /** Cómo ve la cámara la forma: (x, −y, −z) del píxel = s · R · X + t */
@@ -72,7 +74,9 @@ export function normales(X: ArrayLike<number>, triangulos: ArrayLike<number>, n 
 export function masDeFrente(vistas: Vista[]): number {
   let mejor = 0;
   let min = Infinity;
+  const hay = vistas.some((v) => !v.arriba);
   vistas.forEach((v, i) => {
+    if (hay && v.arriba) return;
     const a = Math.abs(v.uv[2] - v.uv[234 * 2]);
     const b = Math.abs(v.uv[454 * 2] - v.uv[2]);
     const r = Math.abs(Math.log((a + 1e-6) / (b + 1e-6)));
@@ -195,7 +199,7 @@ function ajustar(vistas: Vista[], triangulos: ArrayLike<number>, op: Opciones, f
       let se = 0;
       for (let i = 0; i < n; i++) {
         const nz = aplicar(S.R, N[i * 3], N[i * 3 + 1], N[i * 3 + 2])[2];
-        const w = (LADOS.has(i) ? pesoLado(nz) : Math.max(0.02, Math.min(1, nz)) ** 2) * (op.confianza ? op.confianza[i] : 1);
+        const w = (LADOS.has(i) ? (vistas[f].arriba ? 0.0004 : pesoLado(nz)) : Math.max(0.02, Math.min(1, nz)) ** 2) * (op.confianza ? op.confianza[i] : 1);
         pesos[f][i] = w;
         const p = aplicar(S.R, X[i * 3], X[i * 3 + 1], X[i * 3 + 2]);
         const dx = S.s * p[0] + S.t[0] - m[i * 3];

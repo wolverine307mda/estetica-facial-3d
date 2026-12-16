@@ -10,9 +10,15 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { CASILLAS, Coleccion } from './coleccion';
+import { CASILLA_ARRIBA, CASILLAS, Coleccion } from './coleccion';
 import { nitidez, type Deteccion, type Detector } from './detector';
 import { LADO_ATLAS, type CaraPaciente, type Recorte } from './modelo';
+
+/** la cabeza de la escena: posiciones y triángulos */
+export interface MallaCabeza {
+  pos: Float32Array;
+  indices: ArrayLike<number>;
+}
 
 type Paso = 'inicio' | 'preparando' | 'camara' | 'analizando' | 'error';
 
@@ -36,6 +42,8 @@ const VISTAS_EJEMPLO = ['m55', 'm40', 'm25', 'm12', 'p00', 'p12', 'p25', 'p40', 
 export class CapturaCara {
   /** si ya hay una cara puesta (para ofrecer quitarla) */
   readonly hay = input(false);
+  /** la cabeza que se va a deformar, para ajustarla al contorno de las fotos */
+  readonly malla = input<() => MallaCabeza | null>(() => null);
   readonly lista = output<CaraPaciente>();
   readonly quitar = output<void>();
 
@@ -47,6 +55,8 @@ export class CapturaCara {
   protected readonly permiso = signal(false);
   protected readonly frontal = signal(true);
   protected readonly llenas = signal<boolean[]>(new Array(CASILLAS).fill(false));
+  /** ya se ha visto la papada, con la barbilla arriba */
+  protected readonly arriba = signal(false);
   protected readonly hayCara = signal(false);
   /** el detector se carga con la cámara ya a la vista: mientras tanto se dice */
   protected readonly conDetector = signal(false);
@@ -57,7 +67,7 @@ export class CapturaCara {
     const l = this.llenas().map((lleno, k) => ({ lleno, k }));
     return this.frontal() ? l.reverse() : l;
   });
-  protected readonly cuantas = computed(() => this.llenas().filter(Boolean).length);
+  protected readonly cuantas = computed(() => this.llenas().filter(Boolean).length + Number(this.arriba()));
   /** se puede terminar con la vista de frente y al menos una a cada lado */
   protected readonly basta = computed(() => {
     const l = this.llenas();
@@ -74,6 +84,7 @@ export class CapturaCara {
     // giro positivo = la cara mira hacia la derecha de la imagen sin espejo = hacia la izquierda de la persona
     if (l.slice(c + 1, c + 4).some((x) => !x)) return `Gira despacio la cabeza hacia ${quien} izquierda`;
     if (l.slice(c - 3, c).some((x) => !x)) return `Ahora, despacio, hacia ${quien} derecha`;
+    if (!this.arriba()) return this.frontal() ? 'Vuelve al frente y sube la barbilla, para ver la papada' : 'Que vuelva al frente y suba la barbilla';
     return '¡Casi! Un poco más de lado, o pulsa «Terminar»';
   });
 
@@ -113,6 +124,7 @@ export class CapturaCara {
 
   private reiniciar(): void {
     this.coleccion = new Coleccion();
+    this.arriba.set(false);
     this.llenas.set(new Array(CASILLAS).fill(false));
     this.paso.set('inicio');
     this.mensaje.set('');
@@ -206,6 +218,7 @@ export class CapturaCara {
     this.pararCamara();
     this.frontal.set(!this.frontal());
     this.coleccion = new Coleccion();
+    this.arriba.set(false);
     this.llenas.set(new Array(CASILLAS).fill(false));
     await this.camara();
   }
@@ -217,6 +230,7 @@ export class CapturaCara {
     const g = capa.getContext('2d')!;
     let visto = -1;
     let fallos = 0;
+    let completa = 0;
     let d: Deteccion | null = null;
     const paso = (): void => {
       if (this.paso() !== 'camara') return;
@@ -249,8 +263,13 @@ export class CapturaCara {
       for (let i = 0; i < 468; i += 3) g.fillRect(d.uv[i * 2] - r / 2, d.uv[i * 2 + 1] - r / 2, r, r);
       const cara = d;
       const k = this.coleccion.anadir(cara, v, () => nitidez(v, cara));
-      if (k >= 0 && !this.llenas()[k]) this.llenas.set(this.coleccion.llenas());
-      if (this.llenas().slice(1, CASILLAS - 1).every(Boolean)) void this.terminar(); // de −52° a 52°: suficiente
+      if (k === CASILLA_ARRIBA) this.arriba.set(true);
+      else if (k >= 0 && !this.llenas()[k]) this.llenas.set(this.coleccion.llenas());
+      // de −52° a 52° y la barbilla arriba (un rato, para quedarse con la mejor): suficiente
+      const todo = this.arriba() && this.llenas().slice(1, CASILLAS - 1).every(Boolean);
+      if (!todo) completa = 0;
+      else if (!completa) completa = performance.now();
+      else if (performance.now() - completa > 700) void this.terminar();
     };
     cancelAnimationFrame(this.bucle);
     this.bucle = requestAnimationFrame(paso);
@@ -395,15 +414,18 @@ export class CapturaCara {
     this.progreso.set(1);
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const [{ componer }, { ANCLAS_CABEZA }, { afinarNariz }] = await Promise.all([import('./modelo'), import('./anclas-cabeza'), import('./nariz')]);
+      const [{ componer }, { ANCLAS_CABEZA }, { ajustarContorno }] = await Promise.all([import('./modelo'), import('./anclas-cabeza'), import('./aplicar')]);
       const { capturas, imagenes } = this.coleccion.todas();
-      const { cara, recortes } = componer(capturas, ANCLAS_CABEZA);
+      const fotos = imagenes.map((c) => c && c.getContext('2d')!.getImageData(0, 0, c.width, c.height));
+      const { cara, recortes, miradas } = componer(capturas, ANCLAS_CABEZA, fotos);
       if (!cara.texturas.length) throw new Error('No ha quedado ninguna foto de la cara clara.');
       const atlas = pintarAtlas(recortes, imagenes, cara.cols, cara.filas);
-      // la nariz, con su perfil medido en las fotos de lado
-      const g = atlas.getContext('2d')!;
-      const fotos = recortes.map((r) => g.getImageData(r.col * LADO_ATLAS, r.fila * LADO_ATLAS, LADO_ATLAS, LADO_ATLAS));
-      afinarNariz(cara, recortes, fotos, ANCLAS_CABEZA);
+      // lo que no dan los puntos (nariz, mandíbula, papada, cuello): el contorno de las fotos
+      const malla = this.malla()();
+      if (malla) {
+        this.mensaje.set('Ajustando la nariz, la barbilla y el cuello…');
+        await ajustarContorno(cara, miradas.map((mirada) => ({ mirada, foto: fotos[mirada.vista]! })), malla.pos, malla.indices);
+      }
       this.lista.emit({ ...cara, atlas: atlas.toDataURL('image/jpeg', 0.86) });
       this.cerrar();
     } catch (e) {

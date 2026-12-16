@@ -1,7 +1,8 @@
 import type { V3 } from './algebra';
 import { ANCLAS_CABEZA } from './anclas-cabeza';
 import { ajustarRbf, evaluarMuchos, evaluarRbf, type Rbf } from './deformar';
-import { confianzaDe, piel, type CaraPaciente, type PielVertices } from './modelo';
+import { agrupar, tirones, type FotoContorno } from './contornos';
+import { confianzaDe, piel, rellenarPapada, type CaraPaciente, type PielVertices } from './modelo';
 import { CONTORNO, PUNTOS_CARA } from './reconstruir';
 
 // La cara del paciente puesta sobre la malla: posiciones y normales nuevas de cada vértice, la piel (atlas y pesos) y cómo llevar un
@@ -17,7 +18,11 @@ export interface FormaCara extends PielVertices {
 /** los dos niveles de la deformación (radio en unidades de la cabeza: 1 ≈ 18 cm) */
 const GENERAL = { radio: 0.7, suavizado: 0.2 };
 const DETALLE = { radio: 0.2, suavizado: 0.2 };
+/** lo mismo para lo que falta hasta el contorno de las fotos: la papada y el cuello se mueven enteros; la punta de la nariz, sola */
+const AJUSTE_GENERAL = { radio: 0.6, suavizado: 0.15 };
+const AJUSTE_DETALLE = { radio: 0.18, suavizado: 0.1 };
 /** el alisado de los movimientos entre puntos vecinos: cada vuelta va y vuelve un poco más (Taubin), que quita el temblor sin encoger la cara */
+const VUELTAS_CONTORNO = 4;
 const ALISADO = { vueltas: 6, va: 0.5, vuelve: -0.53 };
 
 /** los centros fijos: puntos de la cabeza lejos de la cara (coronilla, nuca, cuello) que no se mueven, para que la deformación no se escape */
@@ -120,12 +125,93 @@ export function normalesMalla(pos: ArrayLike<number>, indices: ArrayLike<number>
   return n;
 }
 
-export async function formaDeCara(
-  cara: CaraPaciente,
+/** dos niveles de RBF: uno amplio y otro corto con lo que le falta (cuanto: qué parte) */
+function dosNiveles(cen: Float64Array, val: Float64Array, m: number, g: typeof GENERAL, d: typeof GENERAL, cuanto: (x: number, y: number) => number = () => 1): [Rbf, Rbf] {
+  const general = ajustarRbf(cen, val, m, g.suavizado, g.radio);
+  const resto = val.slice();
+  const a = new Float64Array(m);
+  for (let i = 0; general && i < cen.length / 3; i++) {
+    evaluarRbf(general, cen[i * 3], cen[i * 3 + 1], cen[i * 3 + 2], a);
+    const c = cuanto(cen[i * 3], cen[i * 3 + 1]);
+    for (let k = 0; k < m; k++) resto[i * m + k] = c * (resto[i * m + k] - a[k]);
+  }
+  const detalle = general && ajustarRbf(cen, resto, m, d.suavizado, d.radio);
+  if (!general || !detalle) throw new Error('No se pudo ajustar la deformación');
+  return [general, detalle];
+}
+
+async function sumar(niveles: Rbf[], pos: Float32Array, m: number, ceder: () => Promise<void>): Promise<Float32Array> {
+  const total = new Float32Array((pos.length / 3) * m);
+  const uno = new Float32Array(total.length);
+  for (const r of niveles) {
+    await evaluarMuchos(r, pos, uno, ceder);
+    for (let i = 0; i < total.length; i++) total[i] += uno[i];
+  }
+  return total;
+}
+
+/** el detalle es para el perfil (nariz, labios, barbilla); hacia las mejillas y en el cuello, solo lo general, o salen bultos y surcos */
+const cuantoDetalle = (x: number, y: number): number => Math.max(0, Math.min(1, (y + 0.34) / 0.14)) * Math.exp(-((x / 0.12) ** 4));
+
+/** el ajuste al contorno (x, y, z, dx, dy, dz de cada grupo) repartido por la malla: lejos de lo medido, la cara y la nuca se quedan quietas */
+function nivelesAjuste(ajuste: ArrayLike<number>, pos: ArrayLike<number>): [Rbf, Rbf] {
+  const centros: number[] = [];
+  const valores: number[] = [];
+  for (let i = 0; i < ajuste.length; i += 6) {
+    centros.push(ajuste[i], ajuste[i + 1], ajuste[i + 2]);
+    valores.push(ajuste[i + 3], ajuste[i + 4], ajuste[i + 5]);
+  }
+  const medidos = centros.length;
+  const an = ANCLAS_CABEZA.anclas;
+  for (let i = 0; i < PUNTOS_CARA; i++) {
+    let min = Infinity;
+    // lejos de lo medido y unos de otros
+    for (let j = 0; j < centros.length; j += 3)
+      min = Math.min(min, Math.hypot(an[i * 3] - centros[j], an[i * 3 + 1] - centros[j + 1], an[i * 3 + 2] - centros[j + 2]) / (j < medidos ? 0.1 : 0.04));
+    if (min < 1) continue;
+    centros.push(an[i * 3], an[i * 3 + 1], an[i * 3 + 2]);
+    valores.push(0, 0, 0);
+  }
+  const fijos = quietos(pos, centros);
+  centros.push(...fijos);
+  valores.push(...fijos.map(() => 0));
+  return dosNiveles(new Float64Array(centros), new Float64Array(valores), 3, AJUSTE_GENERAL, AJUSTE_DETALLE, cuantoDetalle);
+}
+
+/** Mide el contorno en las fotos y deja en cara.ajuste lo que hay que mover para que el de la malla caiga encima. Devuelve los puntos medidos. */
+export async function ajustarContorno(
+  cara: Omit<CaraPaciente, 'atlas'>,
+  fotos: FotoContorno[],
   pos: Float32Array,
   indices: ArrayLike<number>,
   ceder: () => Promise<void> = () => new Promise((r) => setTimeout(r)),
-): Promise<FormaCara> {
+): Promise<number> {
+  const nor = normalesMalla(pos, indices);
+  const { campo } = await camposDe(cara, pos, ceder);
+  const sin = Float32Array.from(pos, (p, j) => p + campo[Math.floor(j / 3) * 6 + (j % 3)]);
+  let niveles: Rbf[] = [];
+  let def = sin;
+  const a = new Float64Array(3);
+  for (let vuelta = 0; vuelta < VUELTAS_CONTORNO; vuelta++) {
+    const grupos = agrupar(tirones(fotos, def, indices, pos, nor), pos);
+    if (grupos.length < 60) break;
+    // lo que ya se había movido ahí, más lo que falta
+    for (let i = 0; i < grupos.length; i += 6)
+      for (const r of niveles) {
+        evaluarRbf(r, grupos[i], grupos[i + 1], grupos[i + 2], a);
+        for (let k = 0; k < 3; k++) grupos[i + 3 + k] += a[k];
+      }
+    cara.ajuste = grupos.map((v) => Math.round(v * 1e4) / 1e4);
+    niveles = nivelesAjuste(cara.ajuste, pos);
+    if (vuelta === VUELTAS_CONTORNO - 1) break;
+    const mas = await sumar(niveles, pos, 3, ceder);
+    def = sin.map((v, j) => v + mas[j]);
+  }
+  return (cara.ajuste?.length ?? 0) / 6;
+}
+
+/** la deformación que dicen los puntos de MediaPipe: lo que se mueve cada vértice (3) y el sesgo del método ahí (3) */
+async function camposDe(cara: Pick<CaraPaciente, 'desplaz'>, pos: Float32Array, ceder: () => Promise<void>): Promise<{ niveles: Rbf[]; campo: Float32Array }> {
   const cab = ANCLAS_CABEZA;
   const conf = confianzaDe(cab);
   const vec = vecinosDe(cab.triangulos);
@@ -163,44 +249,43 @@ export async function formaDeCara(
   // en dos niveles: primero la forma general (ancho de la cara, mandíbula, mentón), con un radio grande que lleva consigo orejas, sienes y
   // cuello; después, con uno pequeño, lo que falta para clavar nariz, labios y párpados. Solo con el pequeño cambiaba la cara como una
   // careta y el resto de la cabeza se quedaba como estaba
-  const cen = new Float64Array(centros);
-  const val = new Float64Array(valores);
-  const general: Rbf | null = ajustarRbf(cen, val, 6, GENERAL.suavizado, GENERAL.radio);
-  if (!general) throw new Error('No se pudo ajustar la deformación');
-  const resto = val.slice();
-  const a = new Float64Array(6);
-  const b = new Float64Array(6);
-  for (let i = 0; i < cen.length / 3; i++) {
-    evaluarRbf(general, cen[i * 3], cen[i * 3 + 1], cen[i * 3 + 2], a);
-    for (let k = 0; k < 6; k++) resto[i * 6 + k] -= a[k];
-  }
-  // un poco de suavizado: los puntos de MediaPipe tiemblan un par de milímetros y la piel no hace escalones
-  const detalle: Rbf | null = ajustarRbf(cen, resto, 6, DETALLE.suavizado, DETALLE.radio);
-  if (!detalle) throw new Error('No se pudo ajustar la deformación');
+  const niveles = dosNiveles(new Float64Array(centros), new Float64Array(valores), 6, GENERAL, DETALLE);
+  return { niveles, campo: await sumar(niveles, pos, 6, ceder) };
+}
+
+export async function formaDeCara(
+  cara: CaraPaciente,
+  pos: Float32Array,
+  indices: ArrayLike<number>,
+  ceder: () => Promise<void> = () => new Promise((r) => setTimeout(r)),
+): Promise<FormaCara> {
+  const { niveles, campo } = await camposDe(cara, pos, ceder);
+  const ajuste = cara.ajuste?.length ? nivelesAjuste(cara.ajuste, pos) : [];
+  const mas = ajuste.length ? await sumar(ajuste, pos, 3, ceder) : null;
   const nv = pos.length / 3;
-  const campo = new Float32Array(nv * 6);
-  const fino = new Float32Array(nv * 6);
-  await evaluarMuchos(general, pos, campo, ceder);
-  await evaluarMuchos(detalle, pos, fino, ceder);
-  for (let i = 0; i < campo.length; i++) campo[i] += fino[i];
   const def = new Float32Array(nv * 3);
   const q = new Float32Array(nv * 3);
   for (let j = 0; j < nv; j++)
     for (let k = 0; k < 3; k++) {
-      def[j * 3 + k] = pos[j * 3 + k] + campo[j * 6 + k];
+      def[j * 3 + k] = pos[j * 3 + k] + campo[j * 6 + k] + (mas ? mas[j * 3 + k] : 0);
       q[j * 3 + k] = def[j * 3 + k] - campo[j * 6 + 3 + k];
     }
   const nor = normalesMalla(def, indices);
   await ceder();
-  const p = piel(q, nor, cara, Float64Array.from({ length: PUNTOS_CARA * 3 }, (_, j) => cab.xCabeza[j] + cara.desplaz[j]));
+  const p = piel(q, nor, cara, indices);
+  rellenarPapada(p, pos, indices);
   return {
     pos: def,
     nor,
     ...p,
     deformar(x, y, z) {
-      evaluarRbf(general, x, y, z, a);
-      evaluarRbf(detalle, x, y, z, b);
-      return [x + a[0] + b[0], y + a[1] + b[1], z + a[2] + b[2]];
+      const r: V3 = [x, y, z];
+      const a = new Float64Array(6);
+      for (const n of [...niveles, ...ajuste]) {
+        evaluarRbf(n, x, y, z, a);
+        for (let k = 0; k < 3; k++) r[k] += a[k];
+      }
+      return r;
     },
   };
 }

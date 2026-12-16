@@ -1,4 +1,5 @@
 import { aplicar, inversa, producto, semejanza, traspuesta, type V3 } from './algebra';
+import { contornoPiel, type Pixeles } from './cuello';
 import { PUNTOS_CARA, reconstruir, type Vista } from './reconstruir';
 
 // La cara del paciente sobre la cabeza del modelo. No se cambia la malla por otra: se deforma la de siempre para que sus puntos de la cara
@@ -54,14 +55,20 @@ export interface VistaTextura {
   persp?: number[];
   /** hacia dónde está la cámara, en el marco de la cabeza */
   hacia: V3;
-  /** el contorno de la cara en el atlas (u, v seguidos) */
+  /** el contorno de la piel en el atlas (u, v seguidos): el de la cara, alargado por la papada y el cuello hasta la ropa */
   ovalo: number[];
   /** de cara (0) o de lado, en grados (+ hacia el lado izquierdo de la cara) */
   giro: number;
 }
 
+/** una foto y cómo la ve su cámara: como VistaTextura, pero en píxeles de la foto */
+export interface Mirada extends Pick<VistaTextura, 'A' | 'persp' | 'hacia' | 'giro'> {
+  /** cuál de las capturas es */
+  vista: number;
+}
+
 export interface CaraPaciente {
-  v: 2;
+  v: 3;
   creada: string;
   /** vistas que se usaron para la forma, de las que se capturaron */
   vistas: number;
@@ -72,6 +79,8 @@ export interface CaraPaciente {
   error: number;
   /** cuánto se mueve cada punto de MediaPipe (468 × 3) */
   desplaz: number[];
+  /** lo que faltaba para casar con el contorno de las fotos (contornos.ts): x, y, z de la cabeza de siempre y cuánto se mueve, seguidos */
+  ajuste?: number[];
   texturas: VistaTextura[];
   cols: number;
   filas: number;
@@ -79,16 +88,16 @@ export interface CaraPaciente {
   atlas: string;
 }
 
-export const LADO_ATLAS = 512;
+export const LADO_ATLAS = 640;
 /** lo más que puede separarse la reconstrucción de un punto de su ancla para fiarse de esa ancla */
 export const SESGO_MAX = 0.06;
 /** cuánto puede moverse un punto como mucho (unidades de la cabeza, ≈ 3,6 cm): una mala detección no rompe la cara */
 const MAX_DESPLAZ = 0.2;
 /** los giros de los que se cogen fotos de la piel, por orden de importancia */
-const GIROS = [0, -25, 25, -50, 50]; // como mucho 6: el sombreador mezcla hasta 6 vistas
+const GIROS = [0, -25, 25, -50, 50]; // como mucho 5: con la de la barbilla arriba, las 6 que mezcla el sombreador
 
-/** De las vistas capturadas, la cara lista para pintar (menos el atlas, que se dibuja con los recortes). */
-export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<CaraPaciente, 'atlas'>; recortes: Recorte[] } {
+/** De las vistas capturadas y sus fotos (en el mismo orden), la cara lista para pintar, menos el atlas, que se dibuja con los recortes. */
+export function componer(capturas: Captura[], cab: AnclasCabeza, fotos: (Pixeles | null)[] = []): { cara: Omit<CaraPaciente, 'atlas'>; recortes: Recorte[]; miradas: Mirada[] } {
   const n = PUNTOS_CARA;
   const confianza = confianzaDe(cab);
   const rec = reconstruir(capturas, cab.triangulos, { confianza });
@@ -122,7 +131,7 @@ export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<C
     let mejor = -1;
     let min = Infinity;
     camaras.forEach((c, f) => {
-      if (!c || elegidas.includes(f) || capturas[f].conImagen === false) return;
+      if (!c || elegidas.includes(f) || capturas[f].conImagen === false || capturas[f].arriba) return;
       const lejos = Math.abs(c.giro - g);
       if (lejos > 18 && g !== 0) return;
       const nota = lejos - 6 * capturas[f].nitidez;
@@ -133,54 +142,51 @@ export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<C
     });
     if (mejor >= 0) elegidas.push(mejor);
   }
+  // en píxeles de su foto: x = (s R q + t).x, y = −(s R q + t).y, y lo que se acerca a la cámara en veces su distancia
+  const mirada = (f: number): Mirada => {
+    const c = camaras[f]!;
+    const { ancho, alto } = capturas[f];
+    const F = rec.focal * Math.max(ancho, alto);
+    const A = [c.s * c.R[0], c.s * c.R[1], c.s * c.R[2], c.t[0], -c.s * c.R[3], -c.s * c.R[4], -c.s * c.R[5], -c.t[1]];
+    const persp = F ? [(c.s * c.R[6]) / F, (c.s * c.R[7]) / F, (c.s * c.R[8]) / F, c.cerca0 / F, ancho / 2, alto / 2] : undefined;
+    return { A, persp, hacia: c.hacia, giro: c.giro, vista: f };
+  };
+  // y la de la barbilla arriba, que es la única que ve la papada de frente
+  const arriba = capturas.findIndex((c, f) => c.arriba && c.conImagen !== false && camaras[f]);
+  if (arriba >= 0) elegidas.push(arriba);
   const cols = Math.min(3, elegidas.length);
   const filas = Math.ceil(elegidas.length / cols);
   const recortes: Recorte[] = [];
   const texturas: VistaTextura[] = elegidas.map((f, k) => {
     const cap = capturas[f];
-    const c = camaras[f]!;
-    // un cuadrado alrededor de la cara, con margen
+    const m = mirada(f);
+    const borde = contornoPiel(cap, fotos[f], cab.triangulos);
+    // un cuadrado alrededor de ella y de la cara, con margen
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < n; i++) {
-      x0 = Math.min(x0, cap.uv[i * 2]);
-      x1 = Math.max(x1, cap.uv[i * 2]);
-      y0 = Math.min(y0, cap.uv[i * 2 + 1]);
-      y1 = Math.max(y1, cap.uv[i * 2 + 1]);
-    }
-    const lado = Math.max(x1 - x0, y1 - y0) * 1.3;
+    for (const p of [cap.uv, borde])
+      for (let i = 0; i < p.length; i += 2) {
+        x0 = Math.min(x0, p[i]);
+        x1 = Math.max(x1, p[i]);
+        y0 = Math.min(y0, p[i + 1]);
+        y1 = Math.max(y1, p[i + 1]);
+      }
+    const lado = Math.max(x1 - x0, y1 - y0) * 1.2;
     const rx = (x0 + x1) / 2 - lado / 2;
     const ry = (y0 + y1) / 2 - lado / 2;
     const col = k % cols;
     const fila = Math.floor(k / cols);
     recortes.push({ vista: f, x: rx, y: ry, lado, col, fila });
-    // píxel → atlas: u = (col + (px − rx) / lado) / cols, v = (fila + (py − ry) / lado) / filas; y px = (s R q + t).x, py = −(s R q + t).y
-    const au = 1 / (lado * cols);
-    const av = 1 / (lado * filas);
-    const A = [
-      c.s * c.R[0] * au, c.s * c.R[1] * au, c.s * c.R[2] * au, (col + (c.t[0] - rx) / lado) / cols,
-      -c.s * c.R[3] * av, -c.s * c.R[4] * av, -c.s * c.R[5] * av, (fila + (-c.t[1] - ry) / lado) / filas,
-    ];
-    const F = rec.focal * Math.max(cap.ancho, cap.alto);
-    const persp = F
-      ? [(c.s * c.R[6]) / F, (c.s * c.R[7]) / F, (c.s * c.R[8]) / F, c.cerca0 / F, (col + (cap.ancho / 2 - rx) / lado) / cols, (fila + (cap.alto / 2 - ry) / lado) / filas]
-      : undefined;
-    // el contorno, un poco más ancho que el de MediaPipe (llega a la frente y bajo la barbilla), en el atlas
-    let cx = 0, cy = 0;
-    for (const i of OVALO) {
-      cx += cap.uv[i * 2] / OVALO.length;
-      cy += cap.uv[i * 2 + 1] / OVALO.length;
-    }
-    const ovalo: number[] = [];
-    for (const i of OVALO) {
-      const px = cx + (cap.uv[i * 2] - cx) * 1.04;
-      const py = cy + (cap.uv[i * 2 + 1] - cy) * 1.04;
-      ovalo.push((col + (px - rx) / lado) / cols, (fila + (py - ry) / lado) / filas);
-    }
-    return { A, persp, hacia: c.hacia, ovalo, giro: Math.round(c.giro) };
+    // píxel → atlas
+    const u = (x: number): number => (col + (x - rx) / lado) / cols;
+    const v = (y: number): number => (fila + (y - ry) / lado) / filas;
+    const A = m.A.map((a, j) => (j === 3 ? u(a) : j === 7 ? v(a) : a / (lado * (j < 4 ? cols : filas))));
+    const persp = m.persp && [...m.persp.slice(0, 4), u(m.persp[4]), v(m.persp[5])];
+    const ovalo = borde.map((p, i) => Math.round((i % 2 ? v(p) : u(p)) * 1e4) / 1e4);
+    return { A, persp, hacia: m.hacia, ovalo, giro: Math.round(m.giro) };
   });
   return {
     cara: {
-      v: 2,
+      v: 3,
       creada: new Date().toISOString(),
       vistas: rec.camaras.filter(Boolean).length,
       capturadas: capturas.length,
@@ -192,6 +198,8 @@ export function componer(capturas: Captura[], cab: AnclasCabeza): { cara: Omit<C
       filas,
     },
     recortes,
+    // para medir el contorno; con la barbilla arriba, el cuello y la papada se estiran: esa no
+    miradas: capturas.flatMap((c, f) => (camaras[f] && c.conImagen !== false && !c.arriba ? [mirada(f)] : [])),
   };
 }
 
@@ -215,14 +223,14 @@ export function proyectar(t: Pick<VistaTextura, 'A' | 'persp'>, x: number, y: nu
 
 /**
  * q: posición de cada vértice ya deformado y sin sesgo (donde lo ven las cámaras); nor: su normal en la cabeza deformada.
- * Cada vista pesa más cuanto más de frente mira la piel a su cámara, y nada fuera del contorno de la cara (con el borde difuminado).
+ * Cada vista pesa más cuanto más de frente mira la piel a su cámara, y nada si la tapa otra parte de la cabeza o si cae fuera del contorno
+ * de la piel (con el borde difuminado).
  */
 export function piel(
   q: ArrayLike<number>,
   nor: ArrayLike<number>,
   cara: Pick<CaraPaciente, 'texturas' | 'cols' | 'filas'>,
-  /** los puntos de la cara (x, y, z seguidos): la piel no pasa de su lado */
-  puntos: ArrayLike<number>,
+  indices: ArrayLike<number>,
 ): PielVertices {
   const nv = q.length / 3;
   const uv = new Float32Array(nv * 12);
@@ -230,6 +238,7 @@ export function piel(
   const Wpx = cara.cols * LADO_ATLAS;
   const Hpx = cara.filas * LADO_ATLAS;
   const difumina = LADO_ATLAS * 0.06;
+  const ve = cara.texturas.map((t, k) => visibles(t, q, indices, k % cara.cols, Math.floor(k / cara.cols), cara.cols, cara.filas));
   const w = new Float64Array(6);
   for (let j = 0; j < nv; j++) {
     const x = q[j * 3], y = q[j * 3 + 1], z = q[j * 3 + 2];
@@ -245,23 +254,104 @@ export function piel(
       const mira = nor[j * 3] * t.hacia[0] + nor[j * 3 + 1] * t.hacia[1] + nor[j * 3 + 2] * t.hacia[2];
       w[k] = 0;
       if (mira <= (hueco ? -0.6 : 0.08)) return;
+      const m = hueco ? 1 : ve[k][j] * Math.min(1, (mira - 0.08) / 0.2);
+      if (m <= 0) return;
       const dentro = dentroDifuminado(u * Wpx, v * Hpx, t.ovalo, Wpx, Hpx, difumina);
       if (dentro <= 0) return;
-      const m = hueco ? 1 : Math.min(1, (mira - 0.08) / 0.3);
-      w[k] = dentro * m * (hueco ? Math.max(0.05, mira) : mira) ** 4;
+      w[k] = dentro * m * Math.max(0.05, mira) ** 4;
       alfa = Math.max(alfa, dentro * m);
       suma += w[k];
     });
-    // el cuello queda detrás de la barbilla y cae dentro del contorno de la foto, pero ahí lo que se ve es la barba: lejos de la cara, nada
-    if (alfa > 0) {
-      let d2 = Infinity;
-      for (let i = 0; i < puntos.length; i += 3) d2 = Math.min(d2, (x - puntos[i]) ** 2 + (y - puntos[i + 1]) ** 2 + (z - puntos[i + 2]) ** 2);
-      alfa *= Math.max(0, Math.min(1, (0.115 - Math.sqrt(d2)) / 0.035));
-    }
     for (let k = 0; k < 6; k++) pesos[j * 8 + k] = suma > 0 && k < cara.texturas.length ? w[k] / suma : 0;
     pesos[j * 8 + 6] = alfa;
   }
   return { uv, pesos };
+}
+
+/**
+ * Por debajo de la barbilla no mira de frente casi ninguna foto. Lo que quede sin piel ahí se rellena desde alrededor: las coordenadas del
+ * atlas pasan poco a poco de las de un borde del hueco a las del otro (la barba de la barbilla, la piel del cuello), así que se ve seguido.
+ * base: la cabeza de siempre, para saber qué vértices son.
+ */
+export function rellenarPapada(p: PielVertices, base: ArrayLike<number>, indices: ArrayLike<number>): void {
+  const nv = base.length / 3;
+  const debajo = (j: number): boolean => Math.abs(base[j * 3]) < 0.34 && base[j * 3 + 1] < -0.1 && base[j * 3 + 1] > -0.45 && base[j * 3 + 2] > -0.06;
+  const vec = new Map<number, Set<number>>();
+  for (let j = 0; j < nv; j++) if (debajo(j) && p.pesos[j * 8 + 6] < 0.92) vec.set(j, new Set());
+  for (let t = 0; t < indices.length; t += 3)
+    for (let a = 0; a < 3; a++) {
+      const s = vec.get(indices[t + a]);
+      if (s) for (let b = 0; b < 3; b++) if (b !== a) s.add(indices[t + b]);
+    }
+  // y en el pie del busto, nada: ahí ya es ropa
+  for (let j = 0; j < nv; j++) p.pesos[j * 8 + 6] *= Math.max(0, Math.min(1, (base[j * 3 + 1] + 0.54) / 0.1));
+  for (const j of vec.keys()) p.pesos.fill(0, j * 8, j * 8 + 7);
+  const hueco = [...vec.keys()];
+  const uv = new Float64Array(12);
+  const w = new Float64Array(7);
+  for (let vuelta = 0; vuelta < 240; vuelta++) {
+    // de un lado a otro en vueltas alternas, para que no tire más de un borde
+    for (let i = 0; i < hueco.length; i++) {
+      const j = hueco[vuelta % 2 ? hueco.length - 1 - i : i];
+      uv.fill(0);
+      w.fill(0);
+      let n = 0;
+      for (const b of vec.get(j)!) {
+        const alfa = p.pesos[b * 8 + 6];
+        if (alfa <= 0 && vec.has(b)) continue; // aún sin rellenar
+        n++;
+        w[6] += alfa;
+        for (let k = 0; k < 6; k++) {
+          const q = alfa * p.pesos[b * 8 + k];
+          w[k] += q;
+          uv[k * 2] += q * p.uv[b * 12 + k * 2];
+          uv[k * 2 + 1] += q * p.uv[b * 12 + k * 2 + 1];
+        }
+      }
+      if (!n || !w[6]) continue;
+      for (let k = 0; k < 6; k++) {
+        p.pesos[j * 8 + k] = w[k] / w[6];
+        if (w[k] <= 0) continue;
+        p.uv[j * 12 + k * 2] = uv[k * 2] / w[k];
+        p.uv[j * 12 + k * 2 + 1] = uv[k * 2 + 1] / w[k];
+      }
+      p.pesos[j * 8 + 6] = w[6] / n;
+    }
+  }
+}
+
+/** el lado de la rejilla de profundidad de cada foto */
+const REJILLA = 256;
+
+/** Qué vértices ve cada foto (0–1): los que no tienen otra parte de la cabeza delante. La barbilla tapa el cuello, y la nariz, la mejilla. */
+function visibles(t: VistaTextura, q: ArrayLike<number>, indices: ArrayLike<number>, col: number, fila: number, cols: number, filas: number): Float32Array {
+  const nv = q.length / 3;
+  const x = new Float32Array(nv);
+  const y = new Float32Array(nv);
+  const z = new Float32Array(nv);
+  for (let j = 0; j < nv; j++) {
+    const [u, v] = proyectar(t, q[j * 3], q[j * 3 + 1], q[j * 3 + 2]);
+    x[j] = (u * cols - col) * REJILLA;
+    y[j] = (v * filas - fila) * REJILLA;
+    z[j] = q[j * 3] * t.hacia[0] + q[j * 3 + 1] * t.hacia[1] + q[j * 3 + 2] * t.hacia[2];
+  }
+  const prof = new Float32Array(REJILLA * REJILLA).fill(-Infinity);
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+    const x0 = Math.max(0, Math.ceil(Math.min(x[a], x[b], x[c]) - 0.5)), x1 = Math.min(REJILLA - 1, Math.floor(Math.max(x[a], x[b], x[c]) + 0.5));
+    const y0 = Math.max(0, Math.ceil(Math.min(y[a], y[b], y[c]) - 0.5)), y1 = Math.min(REJILLA - 1, Math.floor(Math.max(y[a], y[b], y[c]) + 0.5));
+    // triángulos del tamaño de un píxel: con su profundidad media basta
+    const m = (z[a] + z[b] + z[c]) / 3;
+    for (let v = y0; v <= y1; v++) for (let u = x0; u <= x1; u++) if (m > prof[v * REJILLA + u]) prof[v * REJILLA + u] = m;
+  }
+  const r = new Float32Array(nv);
+  for (let j = 0; j < nv; j++) {
+    const u = Math.round(x[j]), v = Math.round(y[j]);
+    if (u < 0 || v < 0 || u >= REJILLA || v >= REJILLA) continue;
+    const detras = prof[v * REJILLA + u] - z[j];
+    r[j] = Math.max(0, Math.min(1, (0.06 - detras) / 0.035));
+  }
+  return r;
 }
 
 /** 1 dentro del polígono a más de `d` de su borde, 0 fuera, y en medio, suave (en píxeles del atlas) */
@@ -298,16 +388,16 @@ export function confianzaDe(cab: AnclasCabeza): Float64Array {
 
 // —— guardar en el navegador ——
 
-export const CLAVE_CARA = 'estetica-facial-cara-v2';
-/** las de antes: medidas contra otras anclas y sin la forma del contorno ni de la nariz. No se pueden convertir: hay que repetir la captura */
-export const CLAVE_CARA_VIEJA = 'estetica-facial-cara-v1';
+export const CLAVE_CARA = 'estetica-facial-cara-v3';
+/** las de antes: medidas contra otras anclas y sin el contorno de las fotos ni el cuello. No se pueden convertir: hay que repetir la captura */
+export const CLAVES_VIEJAS = ['estetica-facial-cara-v1', 'estetica-facial-cara-v2'];
 
 export function leerCara(guardado: string | null): CaraPaciente | null {
   if (!guardado) return null;
   try {
     const c = JSON.parse(guardado) as CaraPaciente;
     const ok =
-      c?.v === 2 &&
+      c?.v === 3 &&
       Array.isArray(c.desplaz) &&
       c.desplaz.length === PUNTOS_CARA * 3 &&
       c.desplaz.every((x) => Number.isFinite(x)) &&

@@ -258,6 +258,30 @@ progress {
 .arco li.lleno {
   background: var(--brand);
 }
+/* la de la barbilla arriba, aparte de las del giro */
+.arco {
+  align-items: center;
+}
+.arco li.arriba {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  border-radius: 50%;
+}
+.arriba svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.arco li.arriba.lleno svg {
+  stroke: var(--on-brand, #fff);
+}
 .indicacion {
   margin: 12px 20px 0;
   min-height: 1.5em;

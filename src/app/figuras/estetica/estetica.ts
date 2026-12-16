@@ -22,8 +22,8 @@ import type { EscenaCara, Luz } from './escena';
 import { AVISO, FICHAS, ZONAS, type Intensidad, type Uso, type Zona } from './zonas-catalogo';
 import { ZONAS_IDS, type Tercio, type ZonaId } from './zonas-ids';
 import { TERCIOS } from './zonas-malla';
-import { CapturaCara } from './cara/captura';
-import { CLAVE_CARA, CLAVE_CARA_VIEJA, leerCara, type CaraPaciente } from './cara/modelo';
+import { CapturaCara, type MallaCabeza } from './cara/captura';
+import { CLAVE_CARA, CLAVES_VIEJAS, leerCara, type CaraPaciente } from './cara/modelo';
 
 type Modo = 'zonas' | 'tratamientos' | 'proporciones' | 'plan';
 type Estado = 'cargando' | 'listo' | 'fallo' | 'sin-3d';
@@ -55,9 +55,9 @@ const DUDAS = [
 /** la cara guardada con el método anterior se borra (son fotos de una persona: no se quedan olvidadas en el navegador) y se dice */
 function retirarCaraVieja(): string {
   try {
-    if (!localStorage.getItem(CLAVE_CARA_VIEJA)) return '';
-    localStorage.removeItem(CLAVE_CARA_VIEJA);
-    return 'Ahora la cabeza toma la forma de la cara: vuelve a capturarla para verla.';
+    if (!CLAVES_VIEJAS.some((k) => localStorage.getItem(k))) return '';
+    CLAVES_VIEJAS.forEach((k) => localStorage.removeItem(k));
+    return 'Ahora se mide también la nariz, la papada y el cuello: vuelve a capturar la cara para verlo.';
   } catch {
     return '';
   }
@@ -274,6 +274,9 @@ export class Estetica {
       })
       .finally(() => this.poniendoCara.set(false));
   }
+
+  /** la cabeza de siempre, para que la captura ajuste el contorno de las fotos a ella */
+  protected readonly malla = (): MallaCabeza | null => this.escena?.malla() ?? null;
 
   protected abrirCaptura(): void {
     this.captura().abrir();

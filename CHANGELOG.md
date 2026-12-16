@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.2.0 · 16-12-2026
+
+- **Nariz, mandíbula, papada y cuello medidos en las fotos:** la malla se ajusta al contorno de la persona en cada vista. En una cabeza inventada de forma conocida, el error medio baja de 2,9 a 1,3 mm en la nariz y de 6,9 a 2,1 en la papada.
+- **La piel llega por debajo de la barbilla y al cuello**, hasta la ropa, y solo donde la foto la ve.
+- La captura pide al final subir la barbilla.
+- Las aletas de la nariz estaban mal ancladas y no se ensanchaban. Anclas regeneradas.
+- Hay que repetir la captura: las caras guardadas antes se borran.
+
 ## 1.1.2 · 15-12-2026
 
 - **La cabeza toma de verdad la forma de la cara.** La mandíbula y los lados no se movían: sus puntos estaban mal enganchados a la cabeza y se descartaban. Anclas regeneradas.
