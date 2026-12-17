@@ -1,9 +1,16 @@
-/* Estética facial: tres columnas (zonas · cabeza · información) en escritorio; en el móvil, la cabeza arriba y lo demás debajo */
+/* Estética facial: tres columnas (zonas · cabeza · información) en escritorio; en el móvil, la cabeza arriba y lo demás debajo.
+   Con la clase «aparte» llena la ventana y los modos bajan a una barra en el móvil. */
 :host {
   display: flex;
   flex-direction: column;
   gap: var(--hueco, 14px);
-  --alto: clamp(560px, calc(100dvh - 250px), 1040px);
+  --alto: clamp(560px, calc(100dvh - 190px), 1040px);
+  --fondo-escena: #1b1c1f;
+  --mando: #303238; /* los botones que van sobre el escenario */
+}
+:host-context([data-mode='light']) {
+  --fondo-escena: #dcdad4;
+  --mando: #fff;
 }
 .vh {
   position: absolute;
@@ -17,12 +24,32 @@ button {
   font: inherit;
   color: inherit;
 }
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .icon {
   width: 18px;
   height: 18px;
+  flex: none;
+}
+h3,
+h4,
+p,
+dl,
+dd,
+ul,
+ol {
+  margin: 0;
+}
+ul,
+ol {
+  padding: 0;
+  list-style: none;
 }
 
-/* —— colores por tipo de tratamiento (solo un punto y una línea: el texto va siempre en el color normal) —— */
+/* —— el color de cada tipo de tratamiento: solo un punto, que el texto va siempre en el color normal —— */
 [data-tipo] {
   --c: var(--soft);
 }
@@ -56,87 +83,110 @@ button {
 [data-tipo='cuidado'] {
   --c: #c9b38f;
 }
-.punto {
+.punto,
+.trat__tipo i {
   display: inline-block;
   width: 8px;
   height: 8px;
-  margin-right: 8px;
+  flex: none;
   border-radius: 50%;
   background: var(--c);
-  vertical-align: 1px;
+}
+.tecnico .punto {
+  margin-right: 7px;
 }
 
 /* —— cabecera —— */
 .cab {
   display: flex;
   align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.cab > div:first-of-type {
-  flex: 1;
-  min-width: 0;
-}
-.cab__ceja,
-.ceja {
-  margin: 0;
-  font: 500 11px/1.2 var(--font-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--soft);
+  gap: 12px;
 }
 .cab__titulo {
-  margin: 2px 0 0;
-  font: 500 var(--step-head)/1.05 var(--font-text);
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 500 var(--step-head) / 1.05 var(--font-text);
   letter-spacing: -0.03em;
   color: var(--tono-titulo);
+}
+.cab__acciones {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .volver,
 .icono {
   display: inline-grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--tactil);
+  height: var(--tactil);
   flex: none;
+  border: 0;
   border-radius: 50%;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio);
+  background: var(--vidrio-flota);
   color: var(--texto);
   cursor: pointer;
   text-decoration: none;
   transition:
     background-color var(--dur-2) var(--ease-out),
-    border-color var(--dur-2),
     transform var(--dur-1) var(--ease-out);
 }
+.volver {
+  margin-left: -6px;
+  background: transparent;
+}
+.principal,
+.sec {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  font-size: var(--step-small);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+.principal {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.sec {
+  justify-self: start;
+  background: color-mix(in srgb, var(--texto) 10%, transparent);
+}
 .icono:active,
-.volver:active {
-  transform: scale(0.94);
+.volver:active,
+.principal:active,
+.sec:active {
+  transform: scale(0.96);
 }
 .icono[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--brand) 22%, var(--vidrio));
-  border-color: color-mix(in srgb, var(--brand) 50%, transparent);
-  color: var(--acento);
-}
-@media (hover: hover) {
-  .icono:hover,
-  .volver:hover {
-    border-color: color-mix(in srgb, var(--texto) 24%, transparent);
-  }
+  background: var(--texto);
+  color: var(--fondo);
 }
 .modos,
-.luces {
+.tramos {
   display: inline-flex;
-  padding: 4px;
-  gap: 2px;
+  padding: 3px;
   border-radius: 999px;
-  background: var(--vidrio);
-  border: 1px solid var(--vidrio-borde);
+  background: var(--vidrio-flota);
 }
 .modos button,
-.luces button {
-  min-height: 34px;
-  padding: 0 14px;
+.tramos button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 15px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -148,13 +198,16 @@ button {
     background-color var(--dur-2) var(--ease-out),
     color var(--dur-2);
 }
+.modos .icon {
+  display: none;
+}
 .modos button[aria-selected='true'],
-.luces button[aria-checked='true'] {
+.tramos button[aria-checked='true'] {
   background: var(--texto);
   color: var(--fondo);
 }
 
-/* —— rejilla —— */
+/* —— las tres columnas —— */
 .estudio {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr) 380px;
@@ -164,26 +217,27 @@ button {
 }
 .lateral,
 .info {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border-radius: var(--radio-l);
-  background: var(--brillo), var(--vidrio);
-  border: 1px solid var(--vidrio-borde);
-  box-shadow: var(--elev-2), var(--sombra-interior);
+  background: var(--tarjeta);
 }
 .lateral {
-  padding: 14px 10px 14px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: 6px;
+  padding: 14px 10px;
 }
 .info {
+  gap: 22px;
   padding: 22px 22px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+}
+/* son columnas con desplazamiento: sus bloques no se encogen (si no, las cifras se cortaban) */
+.info > *,
+.lateral > * {
+  flex-shrink: 0;
 }
 
 /* —— buscar y lista de zonas —— */
@@ -194,15 +248,14 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 0 12px;
+  min-height: var(--tactil);
+  padding: 0 14px;
   border-radius: 14px;
-  background: var(--vidrio-fuerte);
-  border: 1px solid var(--vidrio-borde);
+  background: var(--tarjeta-2);
   color: var(--soft);
 }
 .buscar:focus-within {
-  border-color: color-mix(in srgb, var(--brand) 60%, transparent);
+  outline: 2px solid var(--brand);
 }
 .buscar input {
   flex: 1;
@@ -212,134 +265,80 @@ button {
   background: transparent;
   color: var(--texto);
   font: inherit;
-  font-size: 15px;
+  font-size: 16px; /* con menos, el iPhone acerca la página al escribir */
+}
+.buscar input::placeholder {
+  color: var(--soft);
+  opacity: 1;
 }
 .nada {
-  margin: 0;
-  padding: 0 4px;
-  font-size: 13px;
+  padding: 8px 10px 0;
+  font-size: 14px;
+  line-height: 1.45;
   color: var(--soft);
 }
 .zonas-lista h3 {
-  margin: 10px 6px 4px;
-  font: 500 11px/1.2 var(--font-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  margin: 14px 10px 4px;
+  font: 500 13px/1.3 var(--font-text);
   color: var(--soft);
 }
-.zonas-lista ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .zonas-lista button {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 38px;
-  padding: 0 10px 0 6px;
+  min-height: 40px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 12px;
   background: transparent;
+  font-size: 15px;
   text-align: left;
   cursor: pointer;
   transition:
     background-color var(--dur-1) ease,
     opacity var(--dur-2) ease;
 }
-.zonas-lista .num {
-  font: 500 11px/1 var(--font-code);
+.cuenta {
   color: var(--soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
-.zonas-lista .nom {
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.zonas-lista .cuenta {
-  min-width: 22px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--tarjeta-2);
-  color: var(--soft);
-  font: 500 11px/1.3 var(--font-code);
-  text-align: center;
-}
-.zonas-lista button.es-hover,
-.zonas-lista button:focus-visible {
+.zonas-lista button.es-hover {
   background: color-mix(in srgb, var(--texto) 7%, transparent);
 }
-.zonas-lista button.coincide .num {
-  color: var(--acento);
-}
-.zonas-lista button.coincide .nom {
-  font-weight: 600;
+.zonas-lista button.coincide {
+  font-weight: 500;
 }
 .zonas-lista button.apagada {
-  opacity: 0.42;
+  opacity: 0.45;
 }
 .zonas-lista button.es-sel {
-  background: color-mix(in srgb, var(--brand) 20%, transparent);
-}
-.zonas-lista button.es-sel .num,
-.zonas-lista button.es-sel .nom {
-  color: var(--acento);
-  font-weight: 600;
+  background: color-mix(in srgb, var(--brand) 22%, transparent);
+  font-weight: 500;
 }
 
-/* —— escenario —— */
+/* —— el escenario: un solo tono detrás de la cabeza —— */
 .escenario {
-  --fondo-escena: #0d0e11;
   position: relative;
   isolation: isolate;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--radio-xl);
-  border: 1px solid var(--vidrio-borde);
-  background:
-    radial-gradient(
-      60% 55% at 50% 42%,
-      color-mix(in srgb, var(--brand) 10%, #24262c),
-      transparent 70%
-    ),
-    radial-gradient(120% 90% at 50% 110%, #050506, transparent 60%),
-    linear-gradient(180deg, #17181c, var(--fondo-escena));
-  box-shadow: var(--elev-2);
-}
-:host-context([data-mode='light']) .escenario {
-  --fondo-escena: #e6e3de;
-  background:
-    radial-gradient(60% 55% at 50% 42%, #ffffff, transparent 72%),
-    radial-gradient(120% 90% at 50% 110%, #cfcac2, transparent 60%),
-    linear-gradient(180deg, #f4f2ee, var(--fondo-escena));
+  border-radius: var(--radio-l);
+  background: var(--fondo-escena);
+  transition: background-color var(--dur-3) var(--ease-out);
 }
 /* con luz rasante el fondo se apaga: así se lee mejor el relieve */
 .escenario[data-luz='rasante'] {
-  background: radial-gradient(70% 60% at 50% 45%, #1a1b1f, #060607);
-}
-.escenario::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--texto) 9%, transparent) 1px,
-    transparent 1.2px
-  );
-  background-size: 22px 22px;
-  mask-image: radial-gradient(70% 60% at 50% 50%, #000, transparent);
-  opacity: 0.6;
+  background: #08080a;
 }
 canvas {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
   touch-action: none;
   outline: none;
 }
@@ -349,41 +348,47 @@ canvas:focus-visible {
 }
 
 /* la etiqueta de la zona elegida: un punto sobre la piel y el nombre con una línea */
-.ancla {
+.ancla,
+.globo {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
   transition: opacity var(--dur-2) ease;
+}
+.ancla {
   will-change: transform;
 }
-.ancla[data-oculta] {
+.ancla[data-oculta],
+.globo {
   opacity: 0;
+}
+.globo.visible {
+  opacity: 1;
 }
 .ancla i {
   position: absolute;
-  left: -6px;
-  top: -6px;
-  width: 12px;
-  height: 12px;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--brand);
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--brand) 30%, transparent),
-    0 0 18px var(--brand);
-  animation: late 1.8s var(--ease-out) infinite;
+  outline: 2px solid #fff;
+}
+.ancla span,
+.globo span {
+  position: absolute;
+  white-space: nowrap;
+  font: 500 13px/1 var(--font-text);
 }
 .ancla span {
-  position: absolute;
   left: 34px;
   top: -46px;
-  padding: 7px 12px;
+  padding: 8px 12px;
   border-radius: 999px;
-  white-space: nowrap;
-  font: 600 13px/1 var(--font-text);
   color: #0b0c0e;
   background: #fff;
-  box-shadow: var(--sombra-flota);
 }
 .ancla span::before {
   content: '';
@@ -396,38 +401,13 @@ canvas:focus-visible {
   transform-origin: right center;
   transform: rotate(-52deg);
 }
-@keyframes late {
-  50% {
-    box-shadow:
-      0 0 0 9px color-mix(in srgb, var(--brand) 0%, transparent),
-      0 0 18px var(--brand);
-  }
-}
-.globo {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.globo.visible {
-  opacity: 1;
-}
 .globo span {
-  position: absolute;
   left: 16px;
   top: 14px;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border-radius: 10px;
-  white-space: nowrap;
-  font: 500 12px/1 var(--font-text);
   color: var(--texto);
   background: var(--vidrio-flota);
-  -webkit-backdrop-filter: var(--desenfoque-flota);
-  backdrop-filter: var(--desenfoque-flota);
-  border: 1px solid var(--vidrio-borde);
-  box-shadow: var(--sombra-flota);
 }
 
 .estado {
@@ -442,14 +422,13 @@ canvas:focus-visible {
   color: var(--soft);
 }
 .estado p {
-  margin: 0;
   max-width: 32ch;
 }
 .carga {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--texto) 14%, transparent);
+  border: 3px solid color-mix(in srgb, var(--texto) 14%, transparent);
   border-top-color: var(--brand);
   animation: gira 0.9s linear infinite;
 }
@@ -459,135 +438,122 @@ canvas:focus-visible {
   }
 }
 
-/* arriba a la izquierda, la luz; a la derecha, una columna de botones redondos */
-.herramientas {
+/* arriba: la luz a la izquierda y los botones de la vista en columna a la derecha */
+.vista {
   position: absolute;
-  inset: 14px 14px auto 14px;
+  inset: 14px 14px auto;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
   pointer-events: none;
 }
-.herramientas .botones {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.herramientas > * {
+.vista > * {
   pointer-events: auto;
 }
-.herramientas .icono,
-.herramientas .luces {
-  background: var(--vidrio-flota);
-  -webkit-backdrop-filter: var(--desenfoque-flota);
-  backdrop-filter: var(--desenfoque-flota);
-}
-.pista {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  margin: 0;
-  padding: 8px 14px;
-  border-radius: 999px;
-  /* en una línea si cabe; si no, en dos: en el móvil se cortaba por los lados */
-  width: max-content;
-  max-width: calc(100% - 24px);
-  text-align: center;
-  font-size: 12px;
-  color: var(--soft);
-  background: var(--vidrio-flota);
-  -webkit-backdrop-filter: var(--desenfoque-flota);
-  backdrop-filter: var(--desenfoque-flota);
-  pointer-events: none;
-}
-.en-recorrido {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  font: 500 12px/1 var(--font-text);
-  color: var(--acento);
-  background: var(--vidrio-flota);
-  border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
-}
-.leyenda {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
-  display: grid;
-  gap: 8px;
-  max-width: 460px;
-  margin-inline: auto;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--vidrio-flota);
-  -webkit-backdrop-filter: var(--desenfoque-flota);
-  backdrop-filter: var(--desenfoque-flota);
-  border: 1px solid var(--vidrio-borde);
-  font-size: 13px;
-}
-.leyenda small {
-  color: var(--soft);
-  font-size: 12px;
-}
-.barras {
-  display: flex;
-  gap: 4px;
-}
-.barras span {
+.vista .botones {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--brand) 16%, transparent);
-  color: var(--soft);
-  font-size: 11px;
+  gap: 8px;
 }
-.barras b {
-  color: var(--texto);
-  font: 600 15px/1 var(--font-code);
+.vista .icono span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ajustes {
+  display: none;
+}
+.escenario .icono:not([aria-pressed='true'], [aria-expanded='true']),
+.escenario .tramos,
+.escenario .dicho,
+.globo span {
+  background: var(--mando);
 }
 
-/* —— panel de información —— */
+/* abajo, centrado y apilado */
+.abajo {
+  position: absolute;
+  inset: auto 14px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.abajo > * {
+  pointer-events: auto;
+}
+.dicho {
+  max-width: 100%;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--vidrio-flota);
+  color: var(--texto);
+  font-size: var(--step-small);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
+p.dicho {
+  pointer-events: none;
+}
+.dicho--boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* —— el panel de información —— */
 .info__cab {
   position: relative;
-  padding-right: 130px;
+  padding-right: 136px;
+}
+.info__cab--uno {
+  padding-right: 52px;
+}
+.info__cab:not(:has(.pasos)) {
+  padding-right: 0;
 }
 .info__cab h3 {
-  margin: 6px 0 0;
-  font: 500 clamp(1.4rem, 1.1rem + 0.6vw, 1.75rem)/1.08 var(--font-text);
-  letter-spacing: -0.03em;
+  font: 500 clamp(1.4rem, 1.1rem + 0.6vw, 1.75rem) / 1.1 var(--font-text);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
   color: var(--tono-titulo);
 }
 .tecnico {
-  margin: 6px 0 0;
+  margin-top: 6px;
   color: var(--soft);
-  font-size: 13px;
-  font-style: italic;
+  font-size: 14px;
+  line-height: 1.4;
 }
 .pasos {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: -6px;
+  right: -8px;
   display: flex;
-  gap: 6px;
 }
 .pasos .icono {
-  width: 36px;
-  height: 36px;
+  background: transparent;
 }
 .resumen {
-  margin: 0;
   line-height: 1.55;
+}
+.info__cab + .resumen {
+  margin-top: -8px;
 }
 .suave {
   color: var(--soft);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.suave a {
+  color: var(--texto);
+  text-underline-offset: 3px;
 }
 .bloque {
   display: flex;
@@ -598,231 +564,162 @@ canvas:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  font: 500 11px/1.2 var(--font-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 500 15px/1.3 var(--font-text);
+}
+.invita {
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radio-m);
+  background: var(--tarjeta-2);
+}
+.invita p {
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--soft);
 }
-.bloque h4 span:not(.punto) {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--tarjeta-2);
-  font-family: var(--font-code);
-  letter-spacing: 0;
+.invita .sec {
+  align-self: flex-start;
+  margin-top: 4px;
 }
 .etiquetas {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .etiquetas li {
-  padding: 6px 11px;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 13px;
-  background: color-mix(in srgb, var(--texto) 6%, transparent);
-  border: 1px solid var(--vidrio-borde);
+  font-size: 14px;
+  background: color-mix(in srgb, var(--texto) 7%, transparent);
 }
 .etiquetas--botones li {
   padding: 0;
-  border: 0;
   background: none;
 }
 .etiquetas--botones button {
-  min-height: 36px;
-  padding: 0 14px;
+  min-height: 40px;
+  padding: 0 15px;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--vidrio-borde);
-  background: color-mix(in srgb, var(--texto) 5%, transparent);
+  background: color-mix(in srgb, var(--texto) 8%, transparent);
   cursor: pointer;
-  font-size: 13px;
-  transition:
-    background-color var(--dur-2) var(--ease-out),
-    border-color var(--dur-2);
+  transition: background-color var(--dur-2) var(--ease-out);
 }
 .etiquetas--botones button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--brand) 22%, transparent);
-  border-color: color-mix(in srgb, var(--brand) 55%, transparent);
-  color: var(--acento);
+  background: var(--texto);
+  color: var(--fondo);
 }
 .anatomia {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   display: grid;
-  gap: 4px;
-  font-size: 14px;
+  gap: 5px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 15px;
+  line-height: 1.45;
 }
-.anatomia li {
-  position: relative;
-  padding-left: 16px;
-}
-.anatomia li::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 0.6em;
-  width: 6px;
-  height: 1px;
-  background: var(--soft);
+.anatomia li::marker {
+  color: var(--soft);
 }
 
 .tratamientos {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 8px;
 }
 .tratamientos > li {
-  position: relative;
-  padding: 12px 14px 12px 16px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--texto) 4%, transparent);
-  border: 1px solid var(--vidrio-borde);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition:
-    border-color var(--dur-2) ease,
-    background-color var(--dur-2) ease;
-}
-.tratamientos > li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 14px;
-  bottom: 14px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--c);
-}
-.tratamientos > li.abierto {
-  border-color: color-mix(in srgb, var(--c) 45%, transparent);
-  background: color-mix(in srgb, var(--c) 7%, transparent);
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radio-m);
+  background: var(--tarjeta-2);
 }
 .trat__cab {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'tipo nivel' 'nombre nombre' 'ref ref';
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 12px;
   padding: 0;
   border: 0;
+  border-radius: 8px;
   background: none;
   text-align: left;
   cursor: pointer;
 }
+.trat__cab strong {
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.3;
+}
 .trat__tipo {
-  grid-area: tipo;
-  display: inline-flex;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font: 500 11px/1.2 var(--font-text);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  gap: 0 7px;
+  font-size: 13px;
   color: var(--soft);
 }
-.trat__tipo i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--c);
-}
-.trat__cab strong {
-  grid-area: nombre;
-  font-weight: 600;
-  font-size: 15px;
-}
-.trat__cab em {
-  grid-area: ref;
-  justify-self: start;
+.trat__tipo em,
+.donde em {
   font-style: normal;
-  font: 600 10px/1 var(--font-text);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: 4px 8px;
-  border-radius: 999px;
+  font-weight: 500;
   color: var(--acento);
-  background: color-mix(in srgb, var(--brand) 16%, transparent);
 }
+/* lo invasivo que es */
 .nivel {
-  grid-area: nivel;
   display: inline-flex;
   gap: 3px;
 }
 .nivel b {
-  width: 14px;
+  width: 12px;
   height: 4px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--texto) 14%, transparent);
+  background: color-mix(in srgb, var(--texto) 16%, transparent);
 }
 .nivel b.lleno {
-  background: var(--c);
+  background: var(--texto);
 }
 .trat__para {
-  margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
-  color: color-mix(in srgb, var(--texto) 86%, var(--soft));
 }
 /* sesiones, duración y recuperación: una fila cada una (en tres columnas los textos largos se partían palabra a palabra) */
 .datos {
   display: grid;
-  gap: 1px;
-  margin: 0;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--vidrio-borde);
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.4;
 }
 .datos div {
   display: grid;
   grid-template-columns: 104px minmax(0, 1fr);
-  align-items: baseline;
   gap: 10px;
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--tarjeta) 94%, var(--texto));
-  min-width: 0;
 }
 .datos dt {
-  font: 500 10px/1.2 var(--font-text);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--soft);
 }
-.datos dd {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.4;
-}
-/* las cifras grandes (zonas, tercios): tres en fila */
+/* las cifras grandes (los tercios): tres en fila */
 .datos--tres {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  background: none;
 }
 .datos--tres div {
-  display: block;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--texto) 4%, transparent);
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
 }
 .datos--tres dd {
-  margin-top: 4px;
-  font: 500 1.35rem/1 var(--font-code);
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 .trat__mas {
   display: grid;
-  gap: 8px;
-  font-size: 13px;
+  gap: 10px;
+  font-size: 14px;
   line-height: 1.55;
   animation: abre var(--dur-2) var(--ease-out);
-}
-.trat__mas p {
-  margin: 0;
 }
 @keyframes abre {
   from {
@@ -831,286 +728,386 @@ canvas:focus-visible {
   }
 }
 .precaucion {
-  margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--soft);
 }
 .precaucion strong {
   color: var(--texto);
-  font-weight: 600;
-}
-.nivel-txt {
-  color: var(--soft);
+  font-weight: 500;
 }
 .enlace {
   justify-self: start;
+  min-height: var(--tactil);
+  margin: -6px 0;
+  padding: 0;
   border: 0;
   background: none;
-  padding: 0;
   color: var(--acento);
+  font-size: 14px;
   font-weight: 500;
-  font-size: 13px;
+  text-align: left;
   cursor: pointer;
 }
 .nota {
   display: flex;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
-  font-size: 13px;
+  padding: 14px 16px;
+  border-radius: var(--radio-m);
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  font-size: 14px;
   line-height: 1.5;
 }
 .nota .icon {
+  margin-top: 2px;
   color: var(--warn);
-  margin-top: 1px;
-}
-.nota p {
-  margin: 0;
 }
 
 .donde,
 .fichas {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+}
+.donde button,
+.fichas button {
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tarjeta-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out);
 }
 .donde button {
   display: grid;
   gap: 3px;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--vidrio-borde);
-  background: color-mix(in srgb, var(--texto) 4%, transparent);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--dur-2) ease;
+  padding: 12px 14px;
 }
 .donde strong {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  font-size: 14px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 15px;
+  font-weight: 500;
 }
 .donde em {
-  font-style: normal;
-  font: 600 10px/1 var(--font-text);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: 3px 7px;
-  border-radius: 999px;
-  color: var(--acento);
-  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  font-size: 13px;
 }
 .donde span {
-  font-size: 13px;
-  color: var(--soft);
+  font-size: 14px;
   line-height: 1.4;
-}
-.fichas {
-  grid-template-columns: minmax(0, 1fr);
+  color: var(--soft);
 }
 .fichas button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  width: 100%;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--vidrio-borde);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  font-size: 14px;
+  min-height: var(--tactil);
+  padding: 6px 14px;
+  font-size: 15px;
 }
 .fichas span {
-  font: 500 11px/1 var(--font-code);
+  flex: none;
+  font-size: 13px;
   color: var(--soft);
 }
 @media (hover: hover) {
+  .icono:not([aria-pressed='true']):hover,
+  .volver:hover,
+  .sec:hover,
   .donde button:hover,
   .fichas button:hover,
-  .etiquetas--botones button:hover {
-    border-color: color-mix(in srgb, var(--brand) 45%, transparent);
+  .etiquetas--botones button:not([aria-pressed='true']):hover {
+    background: color-mix(in srgb, var(--texto) 14%, var(--tarjeta));
+  }
+  .principal:hover {
+    background: color-mix(in srgb, var(--brand) 86%, var(--texto));
+  }
+  .modos button:not([aria-selected='true']):hover,
+  .tramos button:not([aria-checked='true']):hover {
+    color: var(--texto);
   }
 }
 .pie {
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid var(--vidrio-borde);
   display: grid;
   gap: 6px;
-  font-size: 11px;
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--soft);
-}
-.pie p {
-  margin: 0;
 }
 .pie a {
   color: inherit;
 }
 
-/* —— pantallas medianas: columnas más estrechas —— */
 @media (max-width: 1500px) {
   .estudio {
-    grid-template-columns: 236px minmax(0, 1fr) 330px;
+    grid-template-columns: 220px minmax(0, 1fr) 340px;
   }
 }
+
 /* —— tableta y móvil: la cabeza arriba, la información debajo y la lista de zonas al final —— */
 @media (max-width: 1023px) {
+  .cab {
+    flex-wrap: wrap;
+  }
   .estudio {
     display: flex;
     flex-direction: column;
     height: auto;
   }
   .escenario {
-    order: 1;
-    height: clamp(360px, 62dvh, 640px);
     flex: none;
+    height: clamp(360px, 60dvh, 640px);
   }
   .info {
-    order: 2;
+    order: 1;
     overflow: visible;
   }
   .lateral {
-    order: 3;
+    order: 2;
     overflow: visible;
   }
-  .zonas-lista {
+  .buscar {
+    position: static;
+  }
+  .zonas-lista section ul {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 0 12px;
+  }
+  .zonas-lista button {
+    min-height: var(--tactil);
   }
   .modos {
     order: 3;
     width: 100%;
   }
   .modos button {
-    flex: 1;
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+  /* en Plan y en Proporciones lo de abajo ya está ocupado, y aquí no hay sitio para las dos cosas */
+  .estorba {
+    display: none;
   }
 }
 @media (max-width: 560px) {
   .cab {
-    gap: 10px;
+    gap: 8px;
   }
   .escenario {
-    border-radius: var(--radio-l);
-    height: clamp(340px, 58dvh, 560px);
+    height: clamp(340px, 56dvh, 560px);
   }
-  .herramientas {
-    top: 10px;
-    left: 10px;
-    right: 10px;
-    gap: 6px;
+  .abajo {
+    inset: auto 10px 12px;
   }
-  .herramientas .icono {
-    width: 36px;
-    height: 36px;
-  }
-  /* con la cara del paciente son ocho: más juntos, que no pisen la pista de abajo */
-  .herramientas .botones {
-    gap: 5px;
-  }
-  .luces button {
-    padding: 0 10px;
-    min-height: 30px;
-    font-size: 12px;
-  }
-  /* con el cuarto modo («Plan») no caben a su tamaño: cada uno ocupa lo que mide su nombre */
-  .modos button {
-    flex: 1 1 auto;
-    padding: 0 6px;
-    font-size: 12.5px;
-  }
-}
-/* 320–380 px (iPhone SE y parecidos): los cuatro modos, más apretados; si aun así no caben, se desplazan en vez de salirse */
-@media (max-width: 380px) {
-  .modos {
-    overflow-x: auto;
-    scrollbar-width: none;
+  .info {
+    padding: 20px 18px 18px;
   }
   .modos button {
     padding: 0 4px;
-    font-size: 12px;
+    font-size: 13px;
   }
-  .info {
-    padding: 18px 16px 16px;
-  }
-  .info__cab {
-    padding-right: 0;
-  }
-  .pasos {
-    position: static;
-    margin-top: 10px;
-  }
-  .datos {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .datos--tres {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .tramos button {
+    padding: 0 13px;
   }
   .ancla span {
     left: 24px;
-    top: -40px;
+    top: -42px;
+  }
+  .ancla span::before {
+    left: -20px;
+    width: 24px;
+  }
+
+  /* la luz y la vista, detrás de un botón: que se vea la cara */
+  .ajustes {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    display: inline-grid;
+  }
+  .ajustes[aria-expanded='true'] {
+    background: var(--texto);
+    color: var(--fondo);
+  }
+  .vista {
+    display: none;
+    z-index: 2;
+    inset: 62px 10px auto auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    width: 244px;
+    padding: 8px;
+    border-radius: 20px;
+    background: var(--tarjeta);
+    box-shadow: var(--elev-3);
+    pointer-events: auto;
+  }
+  .vista.abierta {
+    display: flex;
+    animation: abre var(--dur-2) var(--ease-out);
+  }
+  .escenario .vista .tramos {
+    background: var(--tarjeta-2);
+  }
+  .vista .tramos button {
+    flex: 1;
+    padding: 0 6px;
+  }
+  .vista .botones {
+    gap: 0;
+  }
+  .vista .icono {
+    display: flex;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    padding: 0 12px;
+    border-radius: 12px;
+    color: var(--texto);
+    font-size: 15px;
+  }
+  .escenario .vista .icono {
+    background: transparent;
+  }
+  .escenario .vista .icono[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--texto) 12%, transparent);
+    font-weight: 500;
+  }
+  .vista .icono span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+/* 320–380 px (iPhone SE y parecidos) */
+@media (max-width: 380px) {
+  .modos button {
     font-size: 12px;
   }
-  .pista {
-    font-size: 11px;
+}
+
+/* —— la pantalla suelta: llena la ventana, sin cajas —— */
+:host(.aparte) {
+  height: 100dvh;
+  gap: 0;
+}
+:host(.aparte) .cab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  flex: none;
+  min-height: 68px;
+  padding: 0 16px 0 20px;
+}
+:host(.aparte) .estudio {
+  flex: 1;
+  gap: 0;
+  height: auto;
+}
+:host(.aparte) .lateral,
+:host(.aparte) .info {
+  border-radius: 0;
+  background: var(--fondo);
+}
+:host(.aparte) .escenario {
+  border-radius: var(--radio-l) var(--radio-l) 0 0;
+}
+@media (max-width: 1023px) {
+  :host(.aparte) {
+    display: block;
+    height: auto;
+    min-height: 100dvh;
+    padding: var(--seguro-arriba) 0 calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  /* la cabeza se queda arriba y el panel le pasa por encima: ni ella ni él se meten debajo de la hora */
+  :host(.aparte)::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 3;
+    height: var(--seguro-arriba);
+    background: var(--fondo);
+  }
+  :host(.aparte) .cab {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 60px;
+    padding: 0 12px 0 16px;
+  }
+  :host(.aparte) .escenario {
+    position: sticky;
+    top: var(--seguro-arriba);
+    height: clamp(320px, 54dvh, 620px);
+    border-radius: 0;
+  }
+  :host(.aparte) .abajo {
+    bottom: 34px;
+  }
+  :host(.aparte) .info,
+  :host(.aparte) .lateral {
+    position: relative;
+    z-index: 1;
+  }
+  :host(.aparte) .info {
+    margin-top: -22px;
+    border-radius: 22px 22px 0 0;
+  }
+  :host(.aparte) .lateral {
+    padding: 6px 10px 28px;
+  }
+  :host(.aparte) .modos {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 4;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    background: var(--tarjeta);
+  }
+  :host(.aparte) .modos button {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 56px;
+    padding: 0;
+    border-radius: 14px;
+    font-size: 12px;
+    line-height: 1;
+  }
+  :host(.aparte) .modos .icon {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+  :host(.aparte) .modos button[aria-selected='true'] {
+    background: transparent;
+    color: var(--acento);
+    font-weight: 500;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ancla i,
   .carga {
+    animation-duration: 3s;
+  }
+  .trat__mas,
+  .vista.abierta {
     animation: none;
   }
-  .trat__mas {
-    animation: none;
-  }
-  .zonas-lista button,
+  .escenario,
   .icono,
+  .principal,
+  .sec,
   .modos button,
-  .luces button,
-  .tratamientos > li {
+  .tramos button,
+  .zonas-lista button {
     transition: none;
   }
-}
-/* el panel es una columna flexible con desplazamiento: sus bloques no se encogen (si no, las cifras se cortaban) */
-.info > *,
-.lateral > * {
-  flex-shrink: 0;
-}
-
-/* el aviso mientras se pone la cara del paciente (tarda un segundo) o si algo falla: ocupa el sitio de la pista, que arriba tapaba los mandos */
-.aviso-cara {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  translate: -50% 0;
-  z-index: 3;
-  margin: 0;
-  padding: 8px 14px;
-  border-radius: 20px;
-  background: var(--vidrio-fuerte);
-  border: 1px solid var(--vidrio-borde);
-  font-size: var(--step-small);
-  pointer-events: none;
-  width: max-content;
-  /* sin llegar a la columna de botones de la derecha */
-  max-width: calc(100% - 130px);
-  text-align: center;
-  text-wrap: balance;
-}
-/* en «Plan» y «Proporciones» lo de abajo está ocupado */
-.aviso-cara--alto {
-  bottom: auto;
-  top: 62px;
 }

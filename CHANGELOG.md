@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.4.0 · 17-12-2026
+
+- **Con cualquier cara:** los ojos pequeños o entornados ya no salen en blanco y no queda una marca sobre la nariz.
+- **Pelo largo:** se mira si es corto, recogido o suelto; el largo cae en mechones por delante o por detrás de los hombros. Si no acierta, se elige a mano al capturar.
+- Una sombra o el maquillaje ya no plantan barba.
+- **Diseño** repasado en escritorio y móvil: contraste, tamaños y un solo botón por acción.
+- `entorno.ts`: dónde se guarda la cabeza, la clave del plan y el servidor del relieve, en un solo sitio. Sustituye a `SERVIDOR` de `busto/red.ts`.
+- Las cabezas ya hechas no cambian: hay que repetir la captura.
+
 ## 1.3.0 · 17-12-2026
 
 - **La cabeza entera del paciente, no una máscara:** cara, pelo, barba, cejas, ojos, orejas y cuello. Se parte de un modelo hecho con cabezas reales (GNM Head, de Google), se encaja en todas las fotos a la vez y se moldea punto a punto.

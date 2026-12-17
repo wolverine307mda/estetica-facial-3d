@@ -1,11 +1,12 @@
 /* El diálogo de captura: centrado en el escritorio; en el móvil, a pantalla completa (la cámara necesita sitio) */
 .captura {
-  width: min(640px, calc(100vw - 32px));
+  width: min(620px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;
-  border: 1px solid var(--vidrio-borde);
+  border: 0;
   border-radius: var(--radio-xl, 22px);
-  background: linear-gradient(var(--tarjeta), var(--tarjeta)) var(--fondo); /* con los fondos de cristal la tarjeta es translúcida y se veía la página debajo */
+  background-color: var(--fondo);
+  background-image: linear-gradient(var(--tarjeta), var(--tarjeta)); /* liso: con los fondos de cristal la tarjeta es translúcida y se veía la página debajo */
   color: var(--texto);
   box-shadow: var(--sombra-flota, 0 20px 60px rgb(0 0 0 / 0.4));
   overflow: auto;
@@ -21,7 +22,6 @@
     max-height: 100dvh;
     margin: 0;
     border-radius: 0;
-    border: 0;
     /* a pantalla completa en la app instalada: ni debajo de la hora ni de la barra de abajo */
     padding: var(--seguro-arriba, env(safe-area-inset-top, 0px)) 0 env(safe-area-inset-bottom, 0px);
   }
@@ -42,12 +42,13 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px 4px;
+  padding: 14px 14px 4px 24px;
 }
 h3 {
   margin: 0;
-  font: 600 var(--step-title, 1.2rem) / 1.2 var(--font-text);
-  color: var(--tono-titulo);
+  font: 500 24px/1.15 var(--font-text);
+  letter-spacing: -0.02em;
+  color: var(--texto);
 }
 button,
 .boton {
@@ -57,19 +58,36 @@ button,
 .cerrar {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--tactil, 44px);
+  height: var(--tactil, 44px);
   border-radius: 50%;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio);
+  border: 0;
+  background: transparent;
   cursor: pointer;
 }
+.cerrar .icon {
+  width: 20px;
+  height: 20px;
+}
+@media (hover: hover) {
+  .cerrar:hover {
+    background: color-mix(in srgb, var(--texto) 10%, transparent);
+  }
+}
+:is(button, a, input):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .cuerpo {
-  padding: 8px 20px 20px;
+  padding: 6px 24px 24px;
   line-height: 1.5;
 }
+.cuerpo strong {
+  font-weight: 500;
+}
 .cuerpo > p {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
+  text-wrap: pretty;
 }
 .centro {
   display: grid;
@@ -79,17 +97,62 @@ button,
   text-align: center;
 }
 .consejos {
-  margin: 0 0 14px;
-  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  margin: 0 0 22px;
+  padding-left: 18px;
+  list-style: disc;
   color: var(--soft);
-  font-size: var(--step-small, 0.9rem);
+  font-size: 15px;
+}
+.peinado {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+.peinado legend {
+  padding: 0 0 8px;
+  font-weight: 500;
+}
+.peinado div {
+  display: flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--tarjeta-2);
+}
+.peinado label {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.peinado input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.peinado .puesto {
+  background: var(--texto);
+  color: var(--fondo);
+  font-weight: 500;
+}
+.peinado label:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }
 .permiso {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
-  padding: 12px;
-  border-radius: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
   background: var(--tarjeta-2);
   cursor: pointer;
 }
@@ -102,26 +165,29 @@ button,
 }
 .espejo {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   align-items: center;
-  margin-top: 12px;
-  font-size: var(--step-small, 0.9rem);
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 16px;
+  font-size: 15px;
   cursor: pointer;
 }
 .espejo input {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   margin: 0;
   accent-color: var(--brand);
   flex: none;
 }
 .ficha {
   margin: 14px 0 0 !important;
-  padding-top: 12px;
-  border-top: 1px solid var(--vidrio-borde);
-  font-size: var(--step-small, 0.9rem);
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--tarjeta-2);
+  font-size: 15px;
 }
-/* las imágenes con las que se está trabajando, y una luz que las va repasando */
+/* las imágenes con las que se está trabajando, y una línea que las va repasando */
 .miniaturas {
   display: flex;
   flex-wrap: wrap;
@@ -147,15 +213,15 @@ button,
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 38%, color-mix(in srgb, var(--brand) 75%, transparent) 50%, transparent 62%);
+  border-bottom: 2px solid var(--brand);
   animation: repasar 2.2s var(--ease-in-out, ease-in-out) infinite alternate;
 }
 @keyframes repasar {
   from {
-    transform: translateY(-60%);
+    transform: translateY(-100%);
   }
   to {
-    transform: translateY(60%);
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -173,8 +239,8 @@ button,
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 16px 0 0;
-  padding: 0 20px 20px;
+  margin: 18px 0 0;
+  padding: 0 24px 24px;
 }
 .cuerpo .acciones {
   padding: 0;
@@ -185,11 +251,12 @@ button,
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 50px;
   padding: 0 18px;
   border-radius: 999px;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio);
+  border: 0;
+  background: var(--tarjeta-2);
+  font-weight: 500;
   cursor: pointer;
   flex: 1 1 200px;
   transition:
@@ -198,9 +265,7 @@ button,
 }
 .acciones > .principal {
   background: var(--brand);
-  border-color: transparent;
   color: var(--on-brand, #fff);
-  font-weight: 600;
 }
 .acciones > button:disabled,
 .boton.apagado {
@@ -221,9 +286,9 @@ button,
   outline-offset: 2px;
 }
 .privado {
-  margin: 14px 0 0 !important;
+  margin: 12px 0 0 !important;
   color: var(--soft);
-  font-size: var(--step-small, 0.85rem);
+  font-size: 14px;
 }
 .enlace {
   display: block;
@@ -231,10 +296,12 @@ button,
   padding: 8px 0;
   border: 0;
   background: none;
-  color: var(--acento, var(--brand));
+  min-height: 44px;
+  color: var(--texto);
   text-align: left;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--texto) 35%, transparent);
+  text-underline-offset: 4px;
   cursor: pointer;
 }
 .quitar {
@@ -251,7 +318,7 @@ progress {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 3px solid var(--vidrio-borde);
+  border: 3px solid color-mix(in srgb, var(--texto) 14%, transparent);
   border-top-color: var(--brand);
   animation: girar 0.9s linear infinite;
 }
@@ -269,7 +336,7 @@ progress {
 /* —— el visor de la cámara: el vídeo, los puntos encima, el óvalo guía y el arco de ángulos ya capturados —— */
 .visor {
   position: relative;
-  margin: 8px 20px 0;
+  margin: 8px 24px 0;
   aspect-ratio: 3 / 4;
   max-height: calc(100dvh - 260px - var(--seguro-arriba, env(safe-area-inset-top, 0px)) - env(safe-area-inset-bottom, 0px));
   border-radius: 18px;
@@ -354,6 +421,6 @@ progress {
 .indicacion {
   margin: 12px 20px 0;
   min-height: 1.5em;
-  font-weight: 600;
+  font-weight: 500;
   text-align: center;
 }

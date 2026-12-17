@@ -39,6 +39,8 @@ export interface EscenaCara {
   plan(marcas: MarcaPlan[], visible: boolean): void;
   /** la cara de frente y de los dos lados con las marcas numeradas, en JPEG cuadrado, para el PDF */
   fotos(numeros: Map<string, number>, fondo: string): Promise<FotoPlan[]>;
+  /** la cabeza que se ve, de medio lado y sin nada pintado encima, en pequeño y con el fondo transparente */
+  retrato(): Promise<Blob | null>;
   /** cambia la porcelana por el busto del paciente, o la devuelve con null */
   busto(b: Busto | null): Promise<void>;
   /** el busto, en arcilla (sin la piel de las fotos): para mirar solo la forma */
@@ -187,6 +189,7 @@ export async function montarCara(
 
   // —— el material: porcelana mate con un velo de satén, y el añadido que tiñe zonas ——
   const uni = {
+    uZonas: { value: 1 },
     uTiempo: { value: 0 },
     uAcento: { value: new T.Color(op.acento) },
     uPlan: { value: 0 },
@@ -887,6 +890,42 @@ export async function montarCara(
     }
   };
 
+  /** Fotos de tamaño fijo, con la cámara donde se diga y sin guías ni mapa: se pinta, se copia y se deja todo como estaba antes de que se vea nada. */
+  const posar = <R>(ancho: number, alto: number, modo: Luz, conPlan: boolean, hacer: (tirar: (desde: P3, mira: P3) => void) => R, conPiel = false): R => {
+    const comoEstaba = vista?.posar(conPiel);
+    const pos = camara.position.clone(), luz = modoLuz, plan = uni.uPlan.value;
+    const cosas: THREE.Object3D[] = [guias, mapa, contorno, trazoVivo, grupoPlan, contornoPlan];
+    const seVeian = cosas.map((x) => x.visible);
+    elegirLuz(modo);
+    aplicarLuz(1);
+    for (const x of cosas) x.visible = conPlan && (x === grupoPlan || x === contornoPlan);
+    uni.uPlan.value = uni.uZonas.value = conPlan ? 1 : 0;
+    renderer.setPixelRatio(1);
+    renderer.setSize(ancho, alto, false);
+    camara.aspect = ancho / alto;
+    camara.fov = 30;
+    camara.updateProjectionMatrix();
+    vista?.medida(alto, 30);
+    const s = hacer((desde, mira) => {
+      camara.position.set(...desde);
+      camara.lookAt(...mira);
+      camara.updateMatrixWorld();
+      llevarLuz();
+      renderer.render(escena, camara);
+    });
+    comoEstaba?.();
+    uni.uPlan.value = plan;
+    uni.uZonas.value = 1;
+    cosas.forEach((x, i) => (x.visible = seVeian[i]));
+    elegirLuz(luz);
+    aplicarLuz(1);
+    camara.position.copy(pos);
+    ajustar();
+    orbita.update();
+    renderer.render(escena, camara);
+    return s;
+  };
+
   return {
     marcar(m) {
       const hv = m.hover ? indice.get(m.hover)! : -1;
@@ -940,7 +979,6 @@ export async function montarCara(
       pintarPlan(marcas, visible);
     },
     async fotos(nums, fondo) {
-      // tres cámaras fijas, con luz clínica y sin guías ni mapa; se pinta, se copia y se deja todo como estaba antes de que se vea nada
       const L = 900;
       // los lados se miran más de cerca y algo por delante del centro de la cabeza: en el PDF van a la mitad de tamaño
       const vistas: { titulo: string; desde: [number, number, number]; mira: [number, number, number]; k: number }[] = [
@@ -949,52 +987,19 @@ export async function montarCara(
         { titulo: 'Lado derecho', desde: [-2.05, 0.24, 2.3], mira: [0, 0.16, 0.12], k: 1.65 },
         { titulo: 'Lado izquierdo', desde: [2.05, 0.24, 2.3], mira: [0, 0.16, 0.12], k: 1.65 },
       ];
-      const antes = {
-        pos: camara.position.clone(),
-        luz: modoLuz,
-        guias: guias.visible,
-        mapa: mapa.visible,
-        plan: uni.uPlan.value,
-        grupo: grupoPlan.visible,
-        contorno: contornoPlan.visible,
-      };
-      elegirLuz('clinica');
-      aplicarLuz(1);
-      guias.visible = mapa.visible = false;
-      uni.uPlan.value = 1;
-      grupoPlan.visible = contornoPlan.visible = true;
-      renderer.setPixelRatio(1);
-      renderer.setSize(L, L, false);
-      camara.aspect = 1;
-      camara.fov = 30;
-      camara.updateProjectionMatrix();
-      vista?.medida(L, 30);
-      const lienzos = vistas.map((v) => {
-        camara.position.set(...v.desde);
-        camara.lookAt(...v.mira);
-        camara.updateMatrixWorld();
-        llevarLuz();
-        renderer.render(escena, camara);
-        const c = document.createElement('canvas');
-        c.width = c.height = L;
-        const g = c.getContext('2d')!;
-        g.fillStyle = fondo;
-        g.fillRect(0, 0, L, L);
-        g.drawImage(canvas, 0, 0, L, L);
-        numerar(g, L, nums, v.k);
-        return { titulo: v.titulo, c };
-      });
-      elegirLuz(antes.luz);
-      aplicarLuz(1);
-      guias.visible = antes.guias;
-      mapa.visible = antes.mapa;
-      uni.uPlan.value = antes.plan;
-      grupoPlan.visible = antes.grupo;
-      contornoPlan.visible = antes.contorno;
-      camara.position.copy(antes.pos);
-      ajustar();
-      orbita.update();
-      renderer.render(escena, camara);
+      const lienzos = posar(L, L, 'clinica', true, (tirar) =>
+        vistas.map((v) => {
+          tirar(v.desde, v.mira);
+          const c = document.createElement('canvas');
+          c.width = c.height = L;
+          const g = c.getContext('2d')!;
+          g.fillStyle = fondo;
+          g.fillRect(0, 0, L, L);
+          g.drawImage(canvas, 0, 0, L, L);
+          numerar(g, L, nums, v.k);
+          return { titulo: v.titulo, c };
+        }),
+      );
       return Promise.all(
         lienzos.map(async ({ titulo, c }) => {
           const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/jpeg', 0.9));
@@ -1002,6 +1007,16 @@ export async function montarCara(
           return { titulo, lado: L, jpeg: new Uint8Array(await blob.arrayBuffer()) };
         }),
       );
+    },
+    retrato() {
+      const c = document.createElement('canvas');
+      c.width = 480;
+      c.height = 600;
+      posar(c.width, c.height, 'estudio', false, (tirar) => {
+        tirar([1.05, 0.27, 3.6], [0, 0.1, 0]);
+        c.getContext('2d')?.drawImage(canvas, 0, 0);
+      }, true);
+      return new Promise((r) => c.toBlob(r, 'image/webp', 0.9)); // Safari no sabe y da un PNG: valen los dos
     },
     async busto(b) {
       const n = ++pedido;

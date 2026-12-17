@@ -4,6 +4,8 @@ import type * as THREE from 'three';
 // búsqueda y las del plan. Lo llevan igual la porcelana y el busto del paciente (los atributos los pone superficie.ts).
 
 export interface UniTinte {
+  /** 0 = sin teñir ninguna zona (para el retrato) */
+  uZonas: { value: number };
   uTiempo: { value: number };
   uAcento: { value: THREE.Color };
   uPlan: { value: number };
@@ -37,6 +39,7 @@ export function tenir(s: { uniforms: object; vertexShader: string; fragmentShade
     .replace(
       '#include <common>',
       `#include <common>
+      uniform float uZonas;
       uniform float uTiempo;
       uniform vec3 uAcento;
       uniform float uPlan;
@@ -54,7 +57,7 @@ export function tenir(s: { uniforms: object; vertexShader: string; fragmentShade
       `#include <emissivemap_fragment>
       diffuseColor.rgb = mix(diffuseColor.rgb, vPlanCol, dentro(vPlan) * uPlan * 0.6);
       float pulso = 0.5 + 0.5 * sin(uTiempo * 2.6);
-      float w = max(max(dentro(vSel) * (0.78 + 0.22 * pulso), dentro(vHover) * 0.5), dentro(vPeso) * vFuerza * 0.82);
+      float w = uZonas * max(max(dentro(vSel) * (0.78 + 0.22 * pulso), dentro(vHover) * 0.5), dentro(vPeso) * vFuerza * 0.82);
       diffuseColor.rgb = mix(diffuseColor.rgb, uAcento, w * 0.6);
       totalEmissiveRadiance += uAcento * w * 0.16;
       ${conFilo ? `// un filo de luz en el contorno, como en las fotos de estudio

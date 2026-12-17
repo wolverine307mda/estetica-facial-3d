@@ -37,6 +37,7 @@ export function montarMechones(T: Tres, m: Mechones, propias: Record<string, { v
   geo.setAttribute('aC0', new T.InterleavedBufferAttribute(color, 3, 0, true));
   geo.setAttribute('aC1', new T.InterleavedBufferAttribute(color, 3, 3, true));
   geo.setAttribute('aAncho', new T.InstancedBufferAttribute(m.ancho, 1));
+  geo.setAttribute('aTramo', new T.InstancedBufferAttribute(m.tramo ?? new Uint8Array(m.n).map((_, i) => ((i * 2654435761) >>> 26) << 2), 1));
   geo.instanceCount = m.n;
   geo.boundingSphere = new T.Sphere(new T.Vector3(0, 0.1, 0), 1.6);
   const uPixel = { value: 0.001 };
@@ -54,6 +55,7 @@ export function montarMechones(T: Tres, m: Mechones, propias: Record<string, { v
         attribute vec3 aC0;
         attribute vec3 aC1;
         attribute float aAncho;
+        attribute float aTramo;
         uniform float uPixel;
         uniform float uParte;
         varying vec3 vColorPelo;
@@ -62,6 +64,7 @@ export function montarMechones(T: Tres, m: Mechones, propias: Record<string, { v
         varying float vCubre;
         varying float vSuerte;
         varying float vAlto;
+        varying float vRaiz;
         vec3 aLineal(vec3 c) { return pow(c, vec3(2.2)); }`)
       .replace('#include <beginnormal_vertex>', `
         float t = position.x;
@@ -72,19 +75,23 @@ export function montarMechones(T: Tres, m: Mechones, propias: Record<string, { v
         vec3 ver = punto - camara;
         vec3 lado = normalize(cross(hebra, ver) + vec3(1e-7));
         float minimo = uPixel * -(modelViewMatrix * vec4(punto, 1.0)).z;
-        float suAncho = aAncho * (1.0 - 0.72 * t * t);
+        // un pelo largo son varias curvas seguidas: solo la primera tiene raíz y solo la última, punta
+        float viene = mod(aTramo, 2.0), sigue = mod(floor(aTramo * 0.5), 2.0);
+        float suAncho = aAncho * (1.0 - 0.72 * t * t * (1.0 - sigue));
         float dibujo = max(suAncho, minimo * 1.15);
         // son menos pelos de los que hay de verdad: de lejos cada uno tapa por varios, y más en la silueta, donde se miran muchos a la vez de canto
         float canto = 1.0 - abs(dot(normalize(aN), normalize(ver)));
         vCubre = min(1.0, (2.1 + 5.0 * canto * canto) * suAncho / dibujo);
         punto += lado * position.y * dibujo * 0.5;
-        vLargo = t;
-        vSuerte = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
+        vLargo = mix(mix(t, 0.75 * t, sigue), mix(mix(0.75, 1.0, t), 0.75, sigue), viene);
+        // abajo, entre los demás pelos, llega menos luz: a uno corto, más que a uno largo, que va tumbado por encima
+        vRaiz = mix(0.42, 0.85, max(viene, sigue));
+        vSuerte = fract(sin(floor(aTramo * 0.25) * 12.9898) * 43758.5453);
         // en equipos flojos se dibuja solo una parte
         if (vSuerte > uParte) punto = vec3(0.0, -9.0, 0.0);
         vAlto = punto.y;
         vHebra = normalMatrix * hebra;
-        vColorPelo = mix(aLineal(aC0), aLineal(aC1), smoothstep(0.0, 0.75, t));
+        vColorPelo = mix(aLineal(aC0), aLineal(aC1), mix(smoothstep(0.0, 0.75, t), t, max(viene, sigue)));
         // la luz le llega como a la piel de la que sale, y algo por el lado que enseña
         vec3 deFrente = normalize(-ver - hebra * dot(-ver, hebra));
         vec3 objectNormal = normalize(aN + 0.35 * deFrente);`)
@@ -99,11 +106,11 @@ export function montarMechones(T: Tres, m: Mechones, propias: Record<string, { v
         varying float vLargo;
         varying float vCubre;
         varying float vSuerte;
-        varying float vAlto;`)
+        varying float vAlto;
+        varying float vRaiz;`)
       .replace('#include <map_fragment>', `
         if (vAlto > uNivel || uArcilla > 0.5) discard;
-        // abajo, entre los demás pelos, llega menos luz
-        diffuseColor.rgb = vColorPelo * mix(0.42, 1.0, smoothstep(0.0, 0.65, vLargo));
+        diffuseColor.rgb = vColorPelo * mix(vRaiz, 1.0, smoothstep(0.0, 0.65, vLargo));
         diffuseColor.a = vCubre * (1.0 - smoothstep(0.82, 1.0, vLargo) * 0.6) * (1.0 - uArcilla);`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

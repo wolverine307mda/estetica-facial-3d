@@ -4,9 +4,11 @@ import {
   DestroyRef,
   ElementRef,
   afterNextRender,
+  booleanAttribute,
   computed,
   effect,
   inject,
+  input,
   signal,
   untracked,
   viewChild,
@@ -14,6 +16,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { resolverColor } from '../../core/color-css';
 import { ICONO_GIRAR, ICONO_PAUSA, guardarGiroSolo, leerGiroSolo } from '../comun';
+import { ENTORNO } from './entorno';
 import { informe } from './informe';
 import { PlanEstado } from './plan-estado';
 import { PlanBarra, PlanPanel } from './plan-panel';
@@ -23,11 +26,28 @@ import { AVISO, FICHAS, ZONAS, type Intensidad, type Uso, type Zona } from './zo
 import { ZONAS_IDS, type Tercio, type ZonaId } from './zonas-ids';
 import { TERCIOS } from './zonas-malla';
 import { loAproximado, type Busto } from './busto/tipos';
-import { borrarBusto, guardarBusto, leerBusto } from './busto/guardado';
 import { CapturaCara } from './cara/captura';
 
 type Modo = 'zonas' | 'tratamientos' | 'proporciones' | 'plan';
 type Estado = 'cargando' | 'listo' | 'fallo' | 'sin-3d';
+type Piel = 'piel' | 'arcilla' | 'porcelana';
+
+const MODOS: { id: Modo; nombre: string; icono: string }[] = [
+  { id: 'zonas', nombre: 'Zonas', icono: 'M12 3c-4.2 0-7 2.6-7 6.6C5 15 8.6 21 12 21s7-6 7-11.4C19 5.6 16.2 3 12 3zM9 10.5h.01M15 10.5h.01M10 16h4' },
+  { id: 'tratamientos', nombre: 'Tratamientos', icono: 'M17 3l4 4M19 5l-3 3M14 6l4 4-8 8H6v-4zM6 18l-3 3M9.5 10.5l2 2M12 8l2 2' },
+  { id: 'proporciones', nombre: 'Proporciones', icono: 'M12 3c-4.2 0-7 2.6-7 6.6C5 15 8.6 21 12 21s7-6 7-11.4C19 5.6 16.2 3 12 3zM2.5 9h19M2.5 15h19' },
+  { id: 'plan', nombre: 'Plan', icono: 'M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 2.5h6v3H9zM9 11h6M9 15h4' },
+];
+const LUCES: { id: Luz; nombre: string; pista: string }[] = [
+  { id: 'estudio', nombre: 'Estudio', pista: 'Luz de estudio' },
+  { id: 'rasante', nombre: 'Rasante', pista: 'Luz rasante: marca el relieve' },
+  { id: 'clinica', nombre: 'Clínica', pista: 'Luz clínica, plana' },
+];
+const PIELES: { id: Piel; nombre: string; pista: string }[] = [
+  { id: 'piel', nombre: 'Piel', pista: 'La cara con su piel' },
+  { id: 'arcilla', nombre: 'Arcilla', pista: 'Solo la forma, sin la piel' },
+  { id: 'porcelana', nombre: 'Porcelana', pista: 'La cabeza de siempre, para comparar' },
+];
 
 const NOMBRE_TERCIO: Record<Tercio, string> = {
   cabeza: 'Cuero cabelludo',
@@ -41,6 +61,8 @@ const INTENSIDAD: Record<Intensidad, string> = {
   2: 'Mínimamente invasivo',
   3: 'Cirugía',
 };
+const CLAVE_PISTA = 'mda-estetica-pista';
+const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // lo que suele preguntar alguien en consulta: solo salen los que encuentran algo en el catálogo
 const DUDAS = [
   'Arrugas',
@@ -76,9 +98,15 @@ function retirarCaraVieja(): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './estetica.html',
   styleUrl: './estetica.css',
-  host: { '(keydown)': 'tecla($event)' },
+  host: { '(keydown)': 'tecla($event)', '[class.aparte]': 'aparte()' },
 })
 export class Estetica {
+  /** llena la ventana y lleva la cabecera de quien la pone (se le da con los huecos «marca» y «acciones») */
+  readonly aparte = input(false, { transform: booleanAttribute });
+  /** lo que se está esperando fuera (abrir una cara, guardarla): se dice sobre la cabeza */
+  readonly espera = input('');
+
+  protected readonly entorno = inject(ENTORNO);
   private readonly lienzo = viewChild.required<ElementRef<HTMLCanvasElement>>('lienzo');
   private readonly etiqueta = viewChild.required<ElementRef<HTMLElement>>('etiqueta');
   private readonly globo = viewChild.required<ElementRef<HTMLElement>>('globo');
@@ -87,7 +115,9 @@ export class Estetica {
   private readonly destruir = inject(DestroyRef);
   private escena: EscenaCara | null = null;
 
-  protected readonly ids = ZONAS_IDS;
+  protected readonly modos = MODOS;
+  protected readonly luces = LUCES;
+  protected readonly pieles = PIELES;
   protected readonly zonas = ZONAS;
   protected readonly fichas = FICHAS;
   protected readonly aviso = AVISO;
@@ -95,8 +125,6 @@ export class Estetica {
   protected readonly nombreTercio = NOMBRE_TERCIO;
   protected readonly intensidad = INTENSIDAD;
   protected readonly grupos = fichasPorTipo();
-  protected readonly totalFichas = Object.keys(FICHAS).length;
-  protected readonly totalUsos = ZONAS_IDS.reduce((n, id) => n + ZONAS[id].usos.length, 0);
   protected readonly dudas = DUDAS.filter((d) => buscar(d).length > 0);
   protected readonly porTercio = (['cabeza', 'superior', 'medio', 'inferior', 'cuello'] as Tercio[])
     .map((t) => ({ tercio: t, zonas: ZONAS_IDS.filter((id) => ZONAS[id].tercio === t) }))
@@ -117,18 +145,28 @@ export class Estetica {
   protected readonly iconoGirar = ICONO_GIRAR;
   protected readonly abierto = signal<string | null>(null); // el tratamiento desplegado en el panel
   /** el plan de tratamiento (modo «Plan») */
-  protected readonly plan = new PlanEstado();
+  protected readonly plan = new PlanEstado(this.entorno.plan);
   protected readonly generando = signal(false);
-  /** el busto del paciente (hecho con su vídeo o sus fotos), si lo hay; se guarda en este navegador */
+  /** el busto del paciente (hecho con su vídeo o sus fotos), si lo hay */
   protected readonly caraPaciente = signal<Busto | null>(null);
-  /** se puede comparar con la cabeza de porcelana sin perder la cara */
-  protected readonly verCara = signal(true);
-  /** la cara del paciente en arcilla, sin su piel: para fijarse solo en la forma */
-  protected readonly arcilla = signal(false);
-  protected readonly conPaciente = computed(() => !!this.caraPaciente() && this.verCara());
+  /** cómo se ve: con su piel, en arcilla (solo la forma) o, para comparar sin perderla, la cabeza de porcelana */
+  protected readonly piel = signal<Piel>('piel');
+  protected readonly conPaciente = computed(() => !!this.caraPaciente() && this.piel() !== 'porcelana');
   protected readonly poniendoCara = signal(false);
-  protected readonly avisoCara = signal(retirarCaraVieja());
+  protected readonly avisoCara = signal('');
+  protected readonly aviso3d = computed(() => this.avisoCara() || this.espera() || (this.poniendoCara() ? 'Poniendo la cara…' : ''));
   private colaCara: Promise<void> = Promise.resolve();
+  /** la cara que ya está puesta en la escena */
+  private enEscena: Busto | null = null;
+  /** en el móvil, la luz y la vista van en un panel que se abre */
+  protected readonly ajustes = signal(false);
+  /** cómo se maneja: solo hasta que se toca la cabeza por primera vez */
+  protected readonly pista =
+    typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+      ? 'Arrastra para girarla y toca una zona'
+      : 'Arrastra para girarla, acerca con la rueda y pulsa una zona';
+  private readonly sinTocar = signal(leerPista());
+  protected readonly conPista = computed(() => this.sinTocar() && !this.zona() && !this.caraPaciente() && this.estado() === 'listo' && !this.aviso3d());
   protected readonly enPlan = computed(() => this.modo() === 'plan');
   protected readonly quieto =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -153,7 +191,7 @@ export class Estetica {
   protected readonly tercios = signal(repartoTercios([TERCIOS.trichion, TERCIOS.glabela, TERCIOS.subnasale, TERCIOS.menton]));
 
   constructor() {
-    if (this.avisoCara()) setTimeout(() => this.avisoCara.set(''), 12000); // tapa los mandos: se quita solo
+    this.decir(retirarCaraVieja(), 12000);
     // la escena refleja el estado: qué se resalta, qué luz y si gira sola
     effect(() => {
       const m = {
@@ -192,14 +230,15 @@ export class Estetica {
     effect(() => guardarGiroSolo(this.giroSolo()));
     // la cara del paciente sobre la cabeza (o la de porcelana)
     effect(() => {
-      const c = this.verCara() ? this.caraPaciente() : null;
+      const c = this.conPaciente() ? this.caraPaciente() : null;
       if (this.escena) this.ponerEnEscena(c);
     });
     effect(() => {
-      const si = this.arcilla();
+      const si = this.piel() === 'arcilla';
       this.escena?.arcilla(si);
     });
-    leerBusto()
+    this.entorno
+      .leer()
       .then((b) => {
         if (b && !this.caraPaciente()) this.caraPaciente.set(b);
       })
@@ -260,7 +299,7 @@ export class Estetica {
             proporciones: this.modo() === 'proporciones',
           });
           if (this.sel()) escena.enfocar(this.sel());
-          if (this.caraPaciente() && this.verCara()) this.ponerEnEscena(this.caraPaciente());
+          if (this.conPaciente()) this.ponerEnEscena(this.caraPaciente());
         })
         .catch((e: unknown) => {
           if (vivo)
@@ -276,42 +315,68 @@ export class Estetica {
     this.poniendoCara.set(!!c);
     this.colaCara = this.colaCara
       .then(() => escena.busto(c))
-      .then(() => this.tercios.set(repartoTercios(escena.tercios())))
-      .catch(() => {
-        this.avisoCara.set('No se pudo poner la cara del paciente.');
-        setTimeout(() => this.avisoCara.set(''), 5000);
+      .then(() => {
+        this.enEscena = c;
+        this.tercios.set(repartoTercios(escena.tercios()));
       })
+      .catch(() => this.decir('No se pudo poner la cara del paciente.', 5000))
       .finally(() => this.poniendoCara.set(false));
   }
 
-  protected abrirCaptura(): void {
+  /** un aviso sobre la cabeza, que se quita solo */
+  decir(texto: string, ms: number): void {
+    if (!texto) return;
+    this.avisoCara.set(texto);
+    setTimeout(() => this.avisoCara() === texto && this.avisoCara.set(''), ms);
+  }
+
+  /** pone una cara (o, con null, vuelve a la porcelana) */
+  ponerCara(b: Busto | null): void {
+    this.caraPaciente.set(b);
+    this.piel.set('piel');
+    if (!this.sel()) this.escena?.enfocar(null, this.enPlan());
+  }
+
+  /** la cara en pequeño, para reconocerla en una lista; null si entretanto se ha puesto otra cosa */
+  async retratar(b: Busto): Promise<Blob | null> {
+    for (let i = 0; i < 100 && this.enEscena !== b; i++) await pausa(100);
+    return this.enEscena === b ? (this.escena?.retrato() ?? null) : null;
+  }
+
+  protected tocada(): void {
+    this.ajustes.set(false);
+    if (!this.sinTocar()) return;
+    this.sinTocar.set(false);
+    try {
+      localStorage.setItem(CLAVE_PISTA, '0');
+    } catch {
+      /* sin almacenamiento: se vuelve a decir la próxima vez */
+    }
+  }
+
+  /** en el móvil la cabeza queda arriba: al elegir algo desde abajo, se vuelve a ella */
+  protected arriba(): void {
+    if (this.lienzo().nativeElement.getBoundingClientRect().top < -40 || scrollY > 200) scrollTo({ top: 0, behavior: this.quieto ? 'auto' : 'smooth' });
+  }
+
+  abrirCaptura(): void {
     this.captura().abrir();
   }
 
-  /** la cara recién hecha: se ve de frente y se guarda (si cabe en el almacenamiento del navegador) */
+  /** la cara recién hecha: se ve de frente, se dice qué tiene de aproximado y se guarda */
   protected async caraLista(c: Busto): Promise<void> {
-    this.caraPaciente.set(c);
-    this.verCara.set(true);
-    this.arcilla.set(false);
-    const falta = loAproximado(c);
-    this.avisoCara.set(falta);
-    if (falta) setTimeout(() => this.avisoCara() === falta && this.avisoCara.set(''), 9000);
-    if (!this.sel()) this.escena?.enfocar(null);
+    this.ponerCara(c);
+    this.decir(loAproximado(c), 9000);
     try {
-      await guardarBusto(c);
-    } catch {
-      this.avisoCara.set('La cara no cabe en el almacenamiento del navegador: se verá solo hasta que cierres la página.');
-      setTimeout(() => this.avisoCara.set(''), 6000);
+      await this.entorno.guardar(c, () => this.retratar(c));
+    } catch (e) {
+      this.decir((e as Error).message, 9000);
     }
   }
 
   protected quitarCara(): void {
-    this.caraPaciente.set(null);
-    this.arcilla.set(false);
-    borrarBusto().catch(() => {
-      this.avisoCara.set('No se ha podido borrar la cara de este navegador: inténtalo otra vez.');
-      setTimeout(() => this.avisoCara.set(''), 6000);
-    });
+    this.ponerCara(null);
+    this.entorno.borrar?.().catch(() => this.decir('No se ha podido borrar la cara: inténtalo otra vez.', 6000));
   }
 
   /** tocar la cara: elige la zona (o la suelta si se toca fuera); cualquier toque para el recorrido */
@@ -334,6 +399,7 @@ export class Estetica {
   }
 
   protected cambiarModo(m: Modo): void {
+    if (this.aparte()) this.arriba(); // en el móvil los modos están en la barra de abajo, siempre a mano
     this.modo.set(m);
     this.recorrido.set(false);
     if (m !== 'tratamientos') this.ficha.set(null);
@@ -416,6 +482,7 @@ export class Estetica {
   }
 
   protected tecla(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && this.ajustes()) return this.ajustes.set(false);
     if (this.enPlan() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement).closest('input, textarea')) {
       this.plan.deshacer();
       e.preventDefault();
@@ -455,10 +522,6 @@ export class Estetica {
     this.elegir(vecina(id, paso));
   }
 
-  protected numero(id: ZonaId): string {
-    return String(ZONAS_IDS.indexOf(id) + 1).padStart(2, '0');
-  }
-
   protected motivo(id: ZonaId): string | null {
     return this.coincidencias().find((c) => c.id === id)?.motivo ?? null;
   }
@@ -469,6 +532,14 @@ export class Estetica {
 
   protected puntos(n: Intensidad): number[] {
     return [1, 2, 3].map((i) => (i <= n ? 1 : 0));
+  }
+}
+
+function leerPista(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_PISTA) !== '0';
+  } catch {
+    return true;
   }
 }
 

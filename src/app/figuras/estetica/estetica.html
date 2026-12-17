@@ -1,38 +1,27 @@
 <header class="cab">
-  <a class="volver" routerLink="/figuras" aria-label="Volver a Figuras 3D">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-  </a>
-  <div>
-    <p class="cab__ceja">Figuras 3D</p>
+  @if (aparte()) {
+    <ng-content select="[marca]" />
+  } @else {
+    <a class="volver" routerLink="/figuras" aria-label="Volver a Figuras 3D">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+    </a>
     <h2 class="cab__titulo">Estética facial</h2>
-  </div>
+  }
   <div class="modos" role="tablist" aria-label="Cómo explorar la cara">
-    <button
-      type="button"
-      role="tab"
-      [attr.aria-selected]="modo() === 'zonas'"
-      (click)="cambiarModo('zonas')"
-    >
-      Zonas
-    </button>
-    <button
-      type="button"
-      role="tab"
-      [attr.aria-selected]="modo() === 'tratamientos'"
-      (click)="cambiarModo('tratamientos')"
-    >
-      Tratamientos
-    </button>
-    <button
-      type="button"
-      role="tab"
-      [attr.aria-selected]="modo() === 'proporciones'"
-      (click)="cambiarModo('proporciones')"
-    >
-      Proporciones
-    </button>
-    <button type="button" role="tab" [attr.aria-selected]="modo() === 'plan'" (click)="cambiarModo('plan')">
-      Plan
+    @for (m of modos; track m.id) {
+      <button type="button" role="tab" [attr.aria-selected]="modo() === m.id" (click)="cambiarModo(m.id)">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="m.icono" /></svg>
+        {{ m.nombre }}
+      </button>
+    }
+  </div>
+  <div class="cab__acciones">
+    <ng-content select="[acciones]" />
+    <button type="button" class="principal" (click)="abrirCaptura()">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10h.01M15 10h.01M9.5 15a3.5 3.5 0 0 0 5 0" />
+      </svg>
+      Nueva cara
     </button>
   </div>
 </header>
@@ -56,7 +45,7 @@
     @if (consulta() && !coincidencias().length) {
       <p class="nada">Nada coincide con «{{ consulta() }}». Prueba con otra palabra.</p>
     }
-    <nav class="zonas-lista">
+    <nav class="zonas-lista" aria-label="Zonas">
       @for (g of porTercio; track g.tercio) {
         <section>
           <h3>{{ nombreTercio[g.tercio] }}</h3>
@@ -67,21 +56,17 @@
                   type="button"
                   [class.es-sel]="sel() === id"
                   [class.es-hover]="hover() === id"
-                  [class.coincide]="
-                    !!motivo(id) || (modo() === 'tratamientos' && zonasFicha().includes(id))
-                  "
+                  [class.coincide]="!!motivo(id) || (modo() === 'tratamientos' && zonasFicha().includes(id))"
                   [class.apagada]="
-                    (consulta() && coincidencias().length && !motivo(id)) ||
-                    (modo() === 'tratamientos' && ficha() && !zonasFicha().includes(id))
+                    (consulta() && coincidencias().length && !motivo(id)) || (modo() === 'tratamientos' && ficha() && !zonasFicha().includes(id))
                   "
                   [attr.aria-pressed]="sel() === id"
-                  (click)="recorrido.set(false); elegir(sel() === id ? null : id)"
+                  (click)="recorrido.set(false); elegir(sel() === id ? null : id); arriba()"
                   (mouseenter)="hover.set(id)"
                   (mouseleave)="hover.set(null)"
                 >
-                  <span class="num">{{ numero(id) }}</span>
-                  <span class="nom">{{ zonas[id].nombre }}</span>
-                  <span class="cuenta">{{ zonas[id].usos.length }}</span>
+                  {{ zonas[id].nombre }}
+                  <span class="cuenta" [title]="zonas[id].usos.length + ' tratamientos'">{{ zonas[id].usos.length }}</span>
                 </button>
               </li>
             }
@@ -97,11 +82,9 @@
       #lienzo
       role="img"
       tabindex="0"
-      [attr.aria-label]="
-        zona()
-          ? 'Cabeza en 3D con la zona ' + zona()!.nombre + ' resaltada'
-          : 'Cabeza en 3D: arrastra para girarla y toca una zona'
-      "
+      (pointerdown)="tocada()"
+      (wheel)="tocada()"
+      [attr.aria-label]="zona() ? 'Cabeza en 3D con la zona ' + zona()!.nombre + ' resaltada' : 'Cabeza en 3D: arrastra para girarla y toca una zona'"
     ></canvas>
 
     <div #etiqueta class="ancla" data-oculta aria-hidden="true">
@@ -131,174 +114,69 @@
       </div>
     }
 
-    @if (poniendoCara() || avisoCara()) {
-      <p class="aviso-cara" [class.aviso-cara--alto]="enPlan() || modo() === 'proporciones'" role="status">{{ avisoCara() || 'Poniendo la cara del paciente…' }}</p>
-    }
-
-    <div class="herramientas" role="toolbar" aria-label="Vista">
-      <div class="luces" role="radiogroup" aria-label="Luz">
-        <button
-          type="button"
-          role="radio"
-          [attr.aria-checked]="luz() === 'estudio'"
-          (click)="luz.set('estudio')"
-          title="Luz de estudio"
-        >
-          Estudio
-        </button>
-        <button
-          type="button"
-          role="radio"
-          [attr.aria-checked]="luz() === 'rasante'"
-          (click)="luz.set('rasante')"
-          title="Luz rasante: marca el relieve"
-        >
-          Rasante
-        </button>
-        <button
-          type="button"
-          role="radio"
-          [attr.aria-checked]="luz() === 'clinica'"
-          (click)="luz.set('clinica')"
-          title="Luz clínica, plana"
-        >
-          Clínica
-        </button>
+    <!-- la luz y la vista: en el escritorio, siempre a mano; en el móvil, detrás de un botón para que se vea la cara -->
+    <button type="button" class="icono ajustes" [attr.aria-expanded]="ajustes()" aria-controls="vista" (click)="ajustes.set(!ajustes())" aria-label="Luz y vista">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
+      </svg>
+    </button>
+    <div id="vista" class="vista" [class.abierta]="ajustes()">
+      <div class="tramos" role="radiogroup" aria-label="Luz">
+        @for (l of luces; track l.id) {
+          <button type="button" role="radio" [attr.aria-checked]="luz() === l.id" (click)="luz.set(l.id)" [title]="l.pista">{{ l.nombre }}</button>
+        }
       </div>
-      <div class="botones">
-        <button
-          type="button"
-          class="icono"
-          [attr.aria-pressed]="!giroSolo()"
-          (click)="giroSolo.set(!giroSolo())"
-          [title]="giroSolo() ? 'Parar el giro' : 'Que gire sola'"
-          [attr.aria-label]="giroSolo() ? 'Parar el giro automático' : 'Reanudar el giro automático'"
-        >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path [attr.d]="giroSolo() ? iconoPausa : iconoGirar" />
-          </svg>
+      <div class="botones" role="toolbar" aria-label="Vista">
+        <button type="button" class="icono" [attr.aria-pressed]="giroSolo()" (click)="giroSolo.set(!giroSolo())" title="Que gire sola">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="iconoGirar" /></svg>
+          <span>Girar sola</span>
         </button>
         @if (!enPlan()) {
-        <button
-          type="button"
-          class="icono"
-          [attr.aria-pressed]="mapa()"
-          (click)="mapa.set(!mapa())"
-          title="Mapa de zonas"
-          aria-label="Mapa de zonas"
-        >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="icono"
-          [attr.aria-pressed]="recorrido()"
-          (click)="alternarRecorrido()"
-          title="Recorrido guiado"
-          aria-label="Recorrido guiado"
-        >
-          @if (recorrido()) {
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M8 5v14M16 5v14" />
-            </svg>
-          } @else {
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M7 4l12 8-12 8z" />
-            </svg>
-          }
-        </button>
-        }
-        <button
-          type="button"
-          class="icono"
-          (click)="abrirCaptura()"
-          title="Cara del paciente: desde la cámara, fotos o un vídeo"
-          aria-label="Cara del paciente"
-        >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10h.01M15 10h.01M9.5 15a3.5 3.5 0 0 0 5 0" />
-          </svg>
-        </button>
-        @if (caraPaciente()) {
-          <button
-            type="button"
-            class="icono"
-            [attr.aria-pressed]="verCara()"
-            (click)="verCara.set(!verCara())"
-            [title]="verCara() ? 'Ver la cabeza de porcelana' : 'Ver la cara del paciente'"
-            aria-label="Ver la cara del paciente"
-          >
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
-            </svg>
+          <button type="button" class="icono" [attr.aria-pressed]="mapa()" (click)="mapa.set(!mapa())" title="Mapa de zonas">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14" /></svg>
+            <span>Mapa de zonas</span>
+          </button>
+          <button type="button" class="icono" [attr.aria-pressed]="recorrido()" (click)="alternarRecorrido()" title="Recorrido guiado">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="recorrido() ? iconoPausa : 'M7 4l12 8-12 8z'" /></svg>
+            <span>Recorrido guiado</span>
           </button>
         }
-        @if (conPaciente()) {
-          <button
-            type="button"
-            class="icono"
-            [attr.aria-pressed]="arcilla()"
-            (click)="arcilla.set(!arcilla())"
-            [title]="arcilla() ? 'Ver la piel' : 'Ver solo la forma, en arcilla'"
-            aria-label="Ver solo la forma, en arcilla"
-          >
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />
-            </svg>
-          </button>
-        }
-        <button
-          type="button"
-          class="icono"
-          (click)="guardarImagen()"
-          title="Guardar imagen"
-          aria-label="Guardar imagen de la vista"
-        >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
-          </svg>
+        <button type="button" class="icono" (click)="guardarImagen()" title="Guardar imagen">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" /></svg>
+          <span>Guardar imagen</span>
         </button>
-        <button
-          type="button"
-          class="icono"
-          (click)="restablecer()"
-          title="Vista inicial"
-          aria-label="Volver a la vista inicial"
-        >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" />
-          </svg>
+        <button type="button" class="icono" (click)="restablecer()" title="Vista inicial">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5" /></svg>
+          <span>Vista inicial</span>
         </button>
       </div>
     </div>
 
-    @if (enPlan()) {
-      @if (estado() === 'listo') {
-        <app-plan-barra [estado]="plan" />
+    <!-- abajo, centrado y apilado: lo que se avisa, con qué piel se ve y lo propio de cada modo -->
+    <div class="abajo">
+      @if (aviso3d(); as a) {
+        <p class="dicho" role="status">{{ a }}</p>
       }
-    } @else if (modo() === 'proporciones') {
-      <div class="leyenda">
-        <strong>Tercios faciales</strong>
-        <div class="barras">
-          @for (p of tercios(); track $index) {
-            <span [style.flex]="p"
-              ><b>{{ p }}%</b>{{ ['Superior', 'Medio', 'Inferior'][$index] }}</span
-            >
+      @if (caraPaciente() && estado() === 'listo') {
+        <div class="tramos pieles" [class.estorba]="enPlan()" role="radiogroup" aria-label="Cómo se ve la cabeza">
+          @for (p of pieles; track p.id) {
+            <button type="button" role="radio" [attr.aria-checked]="piel() === p.id" (click)="piel.set(p.id)" [title]="p.pista">{{ p.nombre }}</button>
           }
         </div>
-        <small
-          >El ideal clásico reparte la cara en tres tercios iguales y cinco quintos del ancho de un
-          ojo.</small
-        >
-      </div>
-    } @else if (!zona() && estado() === 'listo' && !poniendoCara() && !avisoCara()) {
-      <p class="pista">Arrastra para girar · acerca con la rueda o pellizcando · toca una zona</p>
-    }
-    @if (recorrido()) {
-      <span class="en-recorrido" aria-live="polite">Recorrido · {{ zona()?.nombre }}</span>
-    }
+      }
+      @if (enPlan()) {
+        @if (estado() === 'listo') {
+          <app-plan-barra [estado]="plan" />
+        }
+      } @else if (recorrido()) {
+        <button type="button" class="dicho dicho--boton" (click)="alternarRecorrido()">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="iconoPausa" /></svg>
+          Parar el recorrido
+        </button>
+      } @else if (conPista() && modo() !== 'proporciones') {
+        <p class="dicho">{{ pista }}</p>
+      }
+    </div>
   </section>
 
   <!-- derecha: la información -->
@@ -307,22 +185,17 @@
       <app-plan-panel [estado]="plan" [generando]="generando()" (pdf)="descargarPdf()" />
     } @else if (zona(); as z) {
       <header class="info__cab">
-        <p class="ceja">{{ numero(z.id) }} · {{ nombreTercio[z.tercio] }}</p>
         <h3>{{ z.nombre }}</h3>
-        <p class="tecnico">{{ z.tecnico }}</p>
+        <p class="tecnico">{{ z.tecnico }} · {{ nombreTercio[z.tercio].toLowerCase() }}</p>
         <div class="pasos">
           <button type="button" class="icono" (click)="siguiente(-1)" aria-label="Zona anterior">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M15 6l-6 6 6 6" />
-            </svg>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
           </button>
           <button type="button" class="icono" (click)="siguiente(1)" aria-label="Zona siguiente">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </button>
           <button type="button" class="icono" (click)="elegir(null)" aria-label="Cerrar la zona">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
       </header>
@@ -347,27 +220,22 @@
       </section>
 
       <section class="bloque">
-        <h4>
-          Tratamientos <span>{{ z.usos.length }}</span>
-        </h4>
+        <h4>Tratamientos, de menos a más invasivo</h4>
         <ol class="tratamientos">
           @for (u of z.usos; track u.ficha) {
             @let f = fichas[u.ficha];
             <li [attr.data-tipo]="f.tipo" [class.abierto]="abierto() === u.ficha">
-              <button
-                type="button"
-                class="trat__cab"
-                [attr.aria-expanded]="abierto() === u.ficha"
-                (click)="abierto.set(abierto() === u.ficha ? null : u.ficha)"
-              >
-                <span class="trat__tipo"><i></i>{{ nombreTipo[f.tipo] }}</span>
+              <button type="button" class="trat__cab" [attr.aria-expanded]="abierto() === u.ficha" (click)="abierto.set(abierto() === u.ficha ? null : u.ficha)">
                 <strong>{{ f.nombre }}</strong>
-                @if (u.destacado) {
-                  <em>De referencia</em>
-                }
-                <span class="nivel" [attr.title]="intensidad[f.intensidad]">
+                <span class="nivel" role="img" [attr.aria-label]="intensidad[f.intensidad]" [attr.title]="intensidad[f.intensidad]">
                   @for (p of puntos(f.intensidad); track $index) {
                     <b [class.lleno]="p"></b>
+                  }
+                </span>
+                <span class="trat__tipo"
+                  ><i></i>{{ nombreTipo[f.tipo] }}
+                  @if (u.destacado) {
+                    <em>· de referencia</em>
                   }
                 </span>
               </button>
@@ -390,10 +258,7 @@
                 <div class="trat__mas">
                   <p>{{ f.descripcion }}</p>
                   <p class="precaucion"><strong>Precauciones.</strong> {{ f.precauciones }}</p>
-                  <p class="nivel-txt">{{ intensidad[f.intensidad] }}</p>
-                  <button type="button" class="enlace" (click)="verFicha(u.ficha)">
-                    Ver en qué otras zonas se usa
-                  </button>
+                  <button type="button" class="enlace" (click)="verFicha(u.ficha)">Ver en qué otras zonas se usa</button>
                 </div>
               }
             </li>
@@ -403,54 +268,35 @@
 
       @if (z.nota) {
         <aside class="nota">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3l9 16H3zM12 10v4M12 17h.01" />
-          </svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3zM12 10v4M12 17h.01" /></svg>
           <p><strong>Nota clínica.</strong> {{ z.nota }}</p>
         </aside>
       }
     } @else if (modo() === 'tratamientos') {
       @if (ficha(); as fid) {
         @let f = fichas[fid];
-        <header class="info__cab">
-          <p class="ceja">
-            <span class="punto" [attr.data-tipo]="f.tipo"></span>{{ nombreTipo[f.tipo] }} ·
-            {{ intensidad[f.intensidad] }}
-          </p>
+        <header class="info__cab info__cab--uno">
           <h3>{{ f.nombre }}</h3>
+          <p class="tecnico"><span class="punto" [attr.data-tipo]="f.tipo"></span>{{ nombreTipo[f.tipo] }} · {{ intensidad[f.intensidad].toLowerCase() }}</p>
           <div class="pasos">
-            <button
-              type="button"
-              class="icono"
-              (click)="ficha.set(null)"
-              aria-label="Volver a todos los tratamientos"
-            >
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
+            <button type="button" class="icono" (click)="ficha.set(null)" aria-label="Volver a todos los tratamientos">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
           </div>
         </header>
         <p class="resumen">{{ f.descripcion }}</p>
         <p class="precaucion"><strong>Precauciones.</strong> {{ f.precauciones }}</p>
         <section class="bloque">
-          <h4>
-            Dónde se usa <span>{{ zonasFicha().length }}</span>
-          </h4>
+          <h4>Dónde se usa</h4>
           <ul class="donde">
             @for (id of zonasFicha(); track id) {
               @let u = usoDe(id, fid)!;
               <li>
-                <button
-                  type="button"
-                  (click)="cambiarModo('zonas'); elegir(id)"
-                  (mouseenter)="hover.set(id)"
-                  (mouseleave)="hover.set(null)"
-                >
+                <button type="button" (click)="cambiarModo('zonas'); elegir(id); arriba()" (mouseenter)="hover.set(id)" (mouseleave)="hover.set(null)">
                   <strong
                     >{{ zonas[id].nombre }}
                     @if (u.destacado) {
-                      <em>De referencia</em>
+                      <em>de referencia</em>
                     }
                   </strong>
                   <span>{{ u.para }}</span>
@@ -461,20 +307,17 @@
         </section>
       } @else {
         <header class="info__cab">
-          <p class="ceja">Por tratamiento</p>
           <h3>¿Dónde se usa cada uno?</h3>
         </header>
-        <p class="resumen">
-          Elige un tratamiento y la cara se ilumina en todas las zonas donde se aplica.
-        </p>
+        <p class="resumen">Elige un tratamiento y la cara se ilumina en todas las zonas donde se aplica.</p>
         @for (g of grupos; track g.tipo) {
           <section class="bloque">
             <h4><span class="punto" [attr.data-tipo]="g.tipo"></span>{{ g.nombre }}</h4>
             <ul class="fichas">
               @for (fi of g.fichas; track fi.id) {
                 <li>
-                  <button type="button" (click)="verFicha(fi.id)">
-                    {{ fi.nombre }}<span>{{ fi.zonas }}</span>
+                  <button type="button" (click)="verFicha(fi.id); arriba()">
+                    {{ fi.nombre }}<span>{{ fi.zonas }} {{ fi.zonas === 1 ? 'zona' : 'zonas' }}</span>
                   </button>
                 </li>
               }
@@ -484,71 +327,45 @@
       }
     } @else if (modo() === 'proporciones') {
       <header class="info__cab">
-        <p class="ceja">Armonía facial</p>
         <h3>Proporciones</h3>
       </header>
       <p class="resumen">
-        Las líneas horizontales marcan los tres tercios: del nacimiento del pelo a la glabela, de la
-        glabela a la base de la nariz y de ahí al mentón. Las verticales, los quintos: el ancho de
-        la cara repartido en cinco partes parecidas al ancho de un ojo.
+        Las líneas horizontales marcan los tres tercios: del nacimiento del pelo a la glabela, de la glabela a la base de la nariz y de ahí al mentón. Las
+        verticales, los quintos: el ancho de la cara repartido en cinco partes parecidas al ancho de un ojo.
       </p>
       <section class="bloque">
         <h4>En esta cara</h4>
         <dl class="datos datos--tres">
           <div>
             <dt>Superior</dt>
-            <dd>{{ tercios()[0] }}%</dd>
+            <dd>{{ tercios()[0] }} %</dd>
           </div>
           <div>
             <dt>Medio</dt>
-            <dd>{{ tercios()[1] }}%</dd>
+            <dd>{{ tercios()[1] }} %</dd>
           </div>
           <div>
             <dt>Inferior</dt>
-            <dd>{{ tercios()[2] }}%</dd>
+            <dd>{{ tercios()[2] }} %</dd>
           </div>
         </dl>
       </section>
       <p class="resumen suave">
-        Son una guía, no una regla: la armonía depende de cada rostro, de la edad y del perfil.
-        Sirven para explicar por qué un tratamiento en una zona cambia el equilibrio del conjunto.
+        El ideal clásico reparte la cara en tres tercios iguales. Es una guía, no una regla: la armonía depende de cada rostro, de la edad y del perfil. Sirve para explicar por qué un tratamiento en una zona
+        cambia el equilibrio del conjunto.
       </p>
     } @else {
       <header class="info__cab">
-        <p class="ceja">Explorar</p>
         <h3>Toca una zona de la cara</h3>
       </header>
-      <p class="resumen">
-        Gira la cabeza, acércate y toca cualquier zona para ver qué es, qué suele preocupar, la
-        anatomía que hay debajo y los tratamientos posibles.
-      </p>
-      <dl class="datos datos--tres">
-        <div>
-          <dt>Zonas</dt>
-          <dd>{{ ids.length }}</dd>
-        </div>
-        <div>
-          <dt>Tratamientos</dt>
-          <dd>{{ totalUsos }}</dd>
-        </div>
-        <div>
-          <dt>Técnicas</dt>
-          <dd>{{ totalFichas }}</dd>
-        </div>
-      </dl>
+      <p class="resumen">Verás qué es, qué suele preocupar, la anatomía que hay debajo y los tratamientos posibles.</p>
       @if (dudas.length) {
         <section class="bloque">
-          <h4>¿Qué te preocupa?</h4>
+          <h4>O empieza por lo que preocupa</h4>
           <ul class="etiquetas etiquetas--botones">
             @for (d of dudas; track d) {
               <li>
-                <button
-                  type="button"
-                  [attr.aria-pressed]="consulta() === d"
-                  (click)="buscarDuda(d)"
-                >
-                  {{ d }}
-                </button>
+                <button type="button" [attr.aria-pressed]="consulta() === d" (click)="buscarDuda(d)">{{ d }}</button>
               </li>
             }
           </ul>
@@ -556,18 +373,11 @@
       }
       @if (coincidencias().length) {
         <section class="bloque">
-          <h4>
-            Zonas para «{{ consulta() }}» <span>{{ coincidencias().length }}</span>
-          </h4>
+          <h4>Zonas para «{{ consulta() }}»</h4>
           <ul class="donde">
             @for (c of coincidencias(); track c.id) {
               <li>
-                <button
-                  type="button"
-                  (click)="elegir(c.id)"
-                  (mouseenter)="hover.set(c.id)"
-                  (mouseleave)="hover.set(null)"
-                >
+                <button type="button" (click)="elegir(c.id); arriba()" (mouseenter)="hover.set(c.id)" (mouseleave)="hover.set(null)">
                   <strong>{{ zonas[c.id].nombre }}</strong>
                   <span>{{ c.motivo }}</span>
                 </button>
@@ -575,25 +385,22 @@
             }
           </ul>
         </section>
+      } @else if (!caraPaciente()) {
+        <section class="bloque invita">
+          <h4>O hazlo sobre la cara del paciente</h4>
+          <p>Con un vídeo girando la cabeza, o con varias fotos, sale su cabeza en 3D. Las zonas, el plan y el PDF se ven sobre ella.</p>
+          <button type="button" class="sec" (click)="abrirCaptura()">Hacer su cara</button>
+        </section>
       }
     }
 
     <footer class="pie">
       <p>{{ aviso }}</p>
       <p>
-        Modelo: «<a
-          href="https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec"
-          target="_blank"
-          rel="noopener"
-          >Female Head Sculpt</a
-        >», de <a href="https://sketchfab.com/Aconear" target="_blank" rel="noopener">Aconear</a>,
-        con licencia
-        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
-          >CC BY 4.0</a
-        >
-        (simplificado y reorientado). La cabeza del paciente parte de
-        <a href="https://huggingface.co/google/gnm-v3" target="_blank" rel="noopener">GNM Head</a>, de Google
-        (Apache 2.0); la de ejemplo es un escaneo de
+        Modelo: «<a href="https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec" target="_blank" rel="noopener">Female Head Sculpt</a>», de
+        <a href="https://sketchfab.com/Aconear" target="_blank" rel="noopener">Aconear</a>, con licencia
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (simplificado y reorientado). La cabeza del paciente
+        parte de <a href="https://huggingface.co/google/gnm-v3" target="_blank" rel="noopener">GNM Head</a>, de Google (Apache 2.0); la de ejemplo es un escaneo de
         <a href="https://www.triplegangers.com" target="_blank" rel="noopener">Lee Perry-Smith</a> (<a
           href="https://creativecommons.org/licenses/by/3.0/"
           target="_blank"

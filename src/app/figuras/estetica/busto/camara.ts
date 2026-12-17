@@ -67,6 +67,15 @@ export function angulos(c: Camara): { giro: number; cabeceo: number } {
   return { giro: -Math.atan2(p[0], p[2]) * g, cabeceo: -Math.asin(p[1] / l) * g };
 }
 
+/** La foto más de frente, contando también lo que sube o baja la barbilla: de ella salen los ojos, los párpados y la boca. */
+export function masDeFrente(camaras: Camara[]): number {
+  const lejos = camaras.map((c) => {
+    const { giro, cabeceo } = angulos(c);
+    return Math.hypot(giro, cabeceo);
+  });
+  return lejos.indexOf(Math.min(...lejos));
+}
+
 /** El giro de un vector de rotación (Rodrigues), por filas. */
 export function deVector(w: ArrayLike<number>): number[] {
   const a = Math.hypot(w[0], w[1], w[2]);

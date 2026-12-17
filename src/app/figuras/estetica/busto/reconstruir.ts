@@ -1,15 +1,17 @@
 import type { Base } from './base';
 import { delBorde, lejosDe } from './camino';
 import { luzAlrededor } from './cielo';
-import { angulos, type Camara } from './camara';
+import { angulos, masDeFrente, type Camara } from './camara';
 import { encajar, type Encaje } from './encajar';
 import { camaraDe, prepararMapas, type FotoLista } from './mapas';
 import { malla } from './forma';
 import { moldear } from './moldear';
 import { hacerMechones, type Mechones } from './mechones';
+import { medirMelena, sombraDeMelena, type Melena } from './melena';
 import { centroOjo, luzOjo, medirOjos, type OjoMedido } from './ojos';
 import { afinarParpados, ARRIBA, cantos, COMISURAS } from './parpados';
-import { medirPelo } from './pelo';
+import type { Peinado } from './peinado';
+import { bajoElPelo, medirPelo } from './pelo';
 import { hornear, normalesFinas, patilla, vecindad, type MallaPiel, type Pixeles } from './piel';
 import { normales } from './raster';
 import { aristasDe, corregirMapa, esculpir, type VistaRelieve } from './relieve';
@@ -54,6 +56,10 @@ export interface OpcionesReconstruir {
   holguraFocal?: number;
   lado?: number;
   quitarLuz?: number;
+  /** la melena, si ya se sabe cómo es (las pruebas hacen así fotos de las que se conoce la respuesta); null, sin ella */
+  melena?: Melena | null;
+  /** cómo lleva el pelo; si no se dice, se mira en las fotos */
+  peinado?: Peinado;
   avisa?: (parte: number, que: string) => void;
 }
 
@@ -69,6 +75,7 @@ export function reconstruir(b: Base, tomas: FotoBusto[], op: OpcionesReconstruir
   avisa(0.5, 'Moldeando la cara');
   const base = moldear(b, malla(b, F.coefs), F.camaras, fotos, mapas);
   const pelo = medirPelo(b, base, F.camaras, fotos, mapas);
+  const melena = op.melena !== undefined ? op.melena : op.peinado && op.peinado !== 'suelto' ? null : medirMelena(b, base, F.camaras, fotos, mapas, pelo.hay, !!op.peinado);
 
   avisa(0.6, 'Esculpiendo el detalle');
   const S = subdividir(b.nv, b.cuadros);
@@ -80,12 +87,16 @@ export function reconstruir(b: Base, tomas: FotoBusto[], op: OpcionesReconstruir
     const c = camaraDe(m, F.camaras[m.foto]);
     return { camara: c, mapa: corregirMapa(c, m.todo, m.sesgo), calidad: m.calidad };
   });
-  const libre = Float32Array.from(hay, (_, v) => Math.max(0, 1 - Math.max(boca[v] * 2, cuencas[v] * 2, filo[v] * 1.1, hombros[v])) * (1 - 0.5 * oreja[v]));
+  const tapan = bajoElPelo(b, base, F.camaras, mapas, pelo.hay).map(de);
+  // lo que tapa el pelo en todas las fotos que lo enseñan no tiene relieve que copiar
+  const tapado = Float32Array.from(hay, (_, v) => Math.max(0, ...tapan.map((t) => t[v])));
+  const libre = Float32Array.from(hay, (_, v) => Math.max(0, 1 - Math.max(boca[v] * 2, cuencas[v] * 2, filo[v] * 1.1, hombros[v])) * (1 - 0.5 * oreja[v]) * (1 - tapado[v]));
   const { pos } = esculpir(liso, S.tri, aristasDe(S.nv, S.tri), vistas, { libre, pelo: hay, hacia: alto.map((x) => 0.8 * x), escala: 0.3, vueltas: 3 });
   const nor = normales(pos, S.tri);
 
   avisa(0.72, 'Midiendo la luz');
   const luz = luzAlrededor(pos, nor, S.tri, 64);
+  if (melena) for (let v = 0; v < S.nv; v++) if (hay[v] < 0.5 && pos[v * 3 + 1] < 0.6) luz[v] *= 0.25 + 0.75 * sombraDeMelena(melena, pos.subarray(v * 3, v * 3 + 3), nor.subarray(v * 3, v * 3 + 3));
 
   const { ini, vec } = vecindad(S.nv, S.tri);
   const fin = lejosDe(pos, ini, vec, [...delBorde(S.nv, S.tri)].filter((v) => pos[v * 3 + 1] < -0.3), 1).map((d) => Math.max(0, Math.min(1, (d - 0.03) / 0.3)));
@@ -125,8 +136,8 @@ export function reconstruir(b: Base, tomas: FotoBusto[], op: OpcionesReconstruir
     pos, nor, idx: S.tri, uv: uvF, idxUv: SU.tri, lisa: lisa.map((x, v) => x * (1 - hay[v])), pelo: hay, luz, fijo, sinDetalle, oreja, cuello,
     cuero: de(P.cuero), espejo: espejar(S, b.espejo), barba: barba.map((x, v) => Math.max(x, patillas[v])), canon,
   };
-  const frente = F.camaras.map((c) => Math.abs(angulos(c).giro)).reduce((a, g, k, t) => (g < t[a] ? k : a), 0);
-  const piel = hornear(m, F.camaras.map((camara, k) => ({ camara, foto: fotos[k].foto, persona: sinRopa(fotos[k]), calidad: fotos[k].calidad })), { lado: op.lado ?? 2048, frente, quitarLuz: op.quitarLuz });
+  const frente = masDeFrente(F.camaras);
+  const piel = hornear(m, F.camaras.map((camara, k) => ({ camara, foto: fotos[k].foto, persona: sinRopa(fotos[k]), tapa: tapan[k], calidad: fotos[k].calidad })), { lado: op.lado ?? 2048, frente, quitarLuz: op.quitarLuz });
   const fuerza = Float32Array.from(hay, (h, v) => 0.0006 + 0.0007 * Math.max(h, barba[v] * 0.7)); // los pelos de verdad ya los ponen los mechones
   const normal = normalesFinas(m, piel, fuerza);
 
@@ -137,7 +148,7 @@ export function reconstruir(b: Base, tomas: FotoBusto[], op: OpcionesReconstruir
   // los pelos sueltos. El filo de los párpados, por los mismos puntos con los que se ha colocado
   const punto = (i: number): number[] => [0, 1, 2].map((q) => [0, 1, 2].reduce((a, w) => a + b.puntosB[i * 3 + w] * base[b.puntosV[i * 3 + w] * 3 + q], 0));
   const mechones = hacerMechones({
-    pos, nor, idx: S.tri, canon, uv: uvF, idxUv: SU.tri, hay, alto, lisa: m.lisa, barba: barba.map((x, v) => Math.max(x, piel.seguida[v])), ceja: de(P.ceja), oreja, luz, piel, fotos: fotos.map((f, k) => ({ foto: f.foto, camara: F.camaras[k] })),
+    pos, nor, idx: S.tri, canon, uv: uvF, idxUv: SU.tri, hay, alto, melena, peinado: op.peinado, lisa: m.lisa, barba: barba.map((x, v) => Math.max(x, piel.seguida[v])), ceja: de(P.ceja), oreja, luz, piel, fotos: fotos.map((f, k) => ({ foto: f.foto, camara: F.camaras[k] })),
     // el ojo 0 es el izquierdo de la persona, que en las listas de párpados va el segundo
     ojos: ojos.map((o, k) => {
       const l = 1 - k, [fuera, dentro] = COMISURAS[l].map(punto);

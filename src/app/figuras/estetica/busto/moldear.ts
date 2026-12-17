@@ -1,5 +1,5 @@
 import type { Base } from './base';
-import { proyectar, type Camara } from './camara';
+import { masDeFrente, proyectar, type Camara } from './camara';
 import { cuadrar, type Destino } from './cuadrar';
 import { camaraDe, type FotoLista, type Mapa } from './mapas';
 import { Cuadrados } from './lineal';
@@ -55,7 +55,7 @@ export function moldear(b: Base, pos0: ArrayLike<number>, camaras: Camara[], fot
     largo[e] = Math.hypot(pos0[i] - pos0[j], pos0[i + 1] - pos0[j + 1], pos0[i + 2] - pos0[j + 2]) || 1e-6;
   }
   // ¿cerrada? lo dicen los puntos de dentro de los labios en la foto más de frente
-  const frente = camaras.map(frontal).reduce((a, x, k, t) => (x > t[a] ? k : a), 0), uvF = fotos[frente].uv;
+  const deFrente = masDeFrente(camaras), uvF = fotos[deFrente].uv;
   const lejos = (i: number, j: number): number => Math.hypot(uvF[i * 2] - uvF[j * 2], uvF[i * 2 + 1] - uvF[j * 2 + 1]);
   const cerrada = lejos(13, 14) < 0.06 * lejos(61, 291);
   const pares = cerrada ? labiosQueSeTocan(b) : [];
@@ -152,11 +152,15 @@ export function moldear(b: Base, pos0: ArrayLike<number>, camaras: Camara[], fot
           }
         });
         camaras.forEach((c, k) => {
+          // el gesto cambia de una foto a otra (parpadea, sonríe), y casar dos gestos a la vez es mover los ojos hacia delante: salían como una visera,
+          // con un pliegue entre los dos. Los párpados, de una sola foto; la boca, sobre todo de ella
+          const suya = k === deFrente ? 1 : grupo === PARPADOS ? 0 : 0.25;
+          if (!suya) return;
           const [u, v, z] = proyectar(c, p[0], p[1], p[2]);
           const { R, t } = c;
           const mira = -((R[0] * n[0] + R[1] * n[1] + R[2] * n[2]) * (R[0] * p[0] + R[1] * p[1] + R[2] * p[2] + t[0]) + (R[3] * n[0] + R[4] * n[1] + R[5] * n[2]) * (R[3] * p[0] + R[4] * p[1] + R[5] * p[2] + t[1]) + (R[6] * n[0] + R[7] * n[1] + R[8] * n[2]) * z) / z;
           // (el canto del párpado mira hacia abajo: en él no dice si se ve)
-          const frente = Math.max(0, Math.min(1, (frontal(c) - giro) / 0.15)) * (grupo === PARPADOS ? 1 : Math.max(0, Math.min(1, (mira + 0.1) / 0.4)));
+          const frente = suya * Math.max(k === deFrente ? 0.5 : 0, Math.min(1, (frontal(c) - giro) / 0.15)) * (grupo === PARPADOS ? 1 : Math.max(0, Math.min(1, (mira + 0.1) / 0.4)));
           if (frente <= 0) return;
           const e = c.f / z;
           const fu = (fotos[k].uv[i * 2] - u) / e, fv = (fotos[k].uv[i * 2 + 1] - v) / e;
@@ -185,6 +189,60 @@ export function moldear(b: Base, pos0: ArrayLike<number>, camaras: Camara[], fot
     for (const [i, j] of pares) S.vector([i, j], [1, -1], [0, 1, 2].map((q) => b.media[i * 3 + q] - b.media[j * 3 + q] - pos0[i * 3 + q] + pos0[j * 3 + q]), 60 * k2);
     D = S.resolver(D, 250, 1e-4) as Float64Array<ArrayBuffer>;
     for (let i = 0; i < pos.length; i++) pos[i] = pos0[i] + D[i];
+  }
+  return desplegar(b, pos0, pos, ini, vec, ojo);
+}
+
+/** lo más que puede torcerse un trozo de piel respecto a la cabeza encajada: de ahí en adelante no es un rasgo, es un pliegue. Un párpado, al cerrarse, más */
+const TORCIDO = Math.cos((50 * Math.PI) / 180), TORCIDO_PARPADO = Math.cos((105 * Math.PI) / 180);
+
+/**
+ * Lo último: donde la piel se ha doblado sobre sí misma, lo movido se reparte con lo de alrededor hasta que deja de estarlo. `ojo`: por vértice, si es de
+ * los párpados.
+ */
+export function desplegar(b: Base, pos0: ArrayLike<number>, pos: Float32Array, ini: ArrayLike<number>, vec: ArrayLike<number>, ojo: ArrayLike<number>): Float32Array {
+  const { boca, cuencas, borde, oreja } = b.partes;
+  // los cantos de los párpados y de los labios sí giran: al cerrar los ojos o la boca
+  const mira = (v: number): boolean => boca[v] < 0.3 && cuencas[v] < 0.3 && borde[v] < 0.6 && oreja[v] < 0.5;
+  const normal = (p: ArrayLike<number>, t: number, s: number[]): number[] => {
+    const i = b.idx[t] * 3, j = b.idx[t + 1] * 3, k = b.idx[t + 2] * 3;
+    const a = p[j] - p[i], c = p[j + 1] - p[i + 1], d = p[j + 2] - p[i + 2], e = p[k] - p[i], f = p[k + 1] - p[i + 1], g = p[k + 2] - p[i + 2];
+    s[0] = c * g - d * f;
+    s[1] = d * e - a * g;
+    s[2] = a * f - c * e;
+    const l = Math.hypot(s[0], s[1], s[2]) || 1;
+    for (let q = 0; q < 3; q++) s[q] /= l;
+    return s;
+  };
+  const n0: number[] = [], n1: number[] = [];
+  for (let it = 0; it < 24; it++) {
+    const toca = new Uint8Array(b.nv);
+    let hay = false;
+    for (let t = 0; t < b.idx.length; t += 3) {
+      if (!mira(b.idx[t]) || !mira(b.idx[t + 1]) || !mira(b.idx[t + 2])) continue;
+      normal(pos0, t, n0);
+      normal(pos, t, n1);
+      const parpado = ojo[b.idx[t]] + ojo[b.idx[t + 1]] + ojo[b.idx[t + 2]] > 0.9;
+      if (n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] > (parpado ? TORCIDO_PARPADO : TORCIDO)) continue;
+      hay = true;
+      for (let q = 0; q < 3; q++) toca[b.idx[t + q]] = 1;
+    }
+    if (!hay) break;
+    // con un margen alrededor, que crece si no basta
+    for (let k = 0; k < 2 + it / 4; k++) {
+      const antes = toca.slice();
+      for (let v = 0; v < b.nv; v++) if (antes[v]) for (let e = ini[v]; e < ini[v + 1]; e++) toca[vec[e]] = 1;
+    }
+    for (let k = 0; k < 6; k++)
+      for (let v = 0; v < b.nv; v++) {
+        if (!toca[v]) continue;
+        const n = ini[v + 1] - ini[v];
+        for (let q = 0; q < 3; q++) {
+          let s = 0;
+          for (let e = ini[v]; e < ini[v + 1]; e++) s += pos[vec[e] * 3 + q] - pos0[vec[e] * 3 + q];
+          pos[v * 3 + q] += 0.7 * (pos0[v * 3 + q] + s / n - pos[v * 3 + q]);
+        }
+      }
   }
   return pos;
 }

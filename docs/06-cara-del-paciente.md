@@ -37,7 +37,7 @@ El orden está en `busto/reconstruir.ts`, que corre en su propio hilo (`obrero.t
 | 3. Encajar | `forma.ts` · `encajar.ts` · `registro.ts` · `silueta.ts` | Se parte de [GNM Head](https://huggingface.co/google/gnm-v3), un modelo estadístico hecho con cabezas reales (`public/figuras/busto-v1.bin`). Se buscan a la vez su forma, la focal y la cámara de cada foto, en perspectiva, para que casen los puntos y los contornos. |
 | 4. Orejas y nariz | `orejas.ts` | MediaPipe no marca las orejas y deja la base de la nariz unos milímetros baja. Se dibuja la de la malla y se busca dónde casan sus bordes con los de la foto. |
 | 5. Moldear | `moldear.ts` · `parpados.ts` · `cuadrar.ts` | Cada punto se mueve por su cuenta para seguir el contorno, los párpados y los labios. Donde no hay medidas, la cabeza se queda como estaba. |
-| 6. Pelo | `pelo.ts` · `mechones.ts` · `mechones-vista.ts` | La malla se infla hasta donde llega el pelo en las fotos y se plantan unos 50 000 pelos en la cabeza, la barba, las cejas y las pestañas, con el color y la dirección que se ven. |
+| 6. Pelo | `pelo.ts` · `peinado.ts` · `melena.ts` · `mechones.ts` · `mechones-vista.ts` | La malla se infla hasta donde llega el pelo en las fotos y se plantan unos 50 000 pelos en la cabeza, la barba, las cejas y las pestañas, con el color y la dirección que se ven. El recogido se peina hacia su nudo y el largo cae en mechones por delante o por detrás de los hombros. |
 | 7. Esculpir | `subdividir.ts` · `relieve.ts` · `cielo.ts` | Cuadruplica los puntos, añade el detalle fino y calcula la sombra de los huecos. |
 | 8. Piel | `piel.ts` | Una imagen de 2048 × 2048 para toda la cabeza. A cada foto se le quita parte de su luz, se iguala el color con la de frente y cada píxel sale de la que mejor lo ve. Lo que ninguna enseña se rellena con el tono de alrededor y poros finos. |
 | 9. Ojos | `ojos.ts` | Dos globos detrás de los párpados, con el color del iris y la mirada de la foto. |
@@ -57,18 +57,19 @@ Es una sola cabeza, con luz pareja y sin pelo: con fotos de móvil el error es m
 
 - **Lo mejor:** luz suave de frente, boca cerrada, ojos abiertos, sin gafas, orejas a la vista y la cabeza entera con el cuello dentro de la foto. Todas con la misma cámara y sin recortar.
 - **Lo que no sale en las fotos** (la coronilla, la nuca) es aproximado.
-- **El pelo largo** no está probado: sale como bulto corto con mechones.
+- **El pelo largo** suelto solo está probado con fotos inventadas. Si el peinado no sale bien, elígelo a mano en el diálogo (corto, recogido o suelto) y vuelve a hacer la cabeza.
+- **Con una sola foto** se parece menos: usa tres o más.
 - **Las sombras duras** quedan en parte pintadas en la piel.
 - **La cámara del navegador** pide HTTPS (o `localhost`).
 
 ## Un servidor del relieve (opcional)
 
-Con una red que mida hacia dónde mira cada punto de la piel, la cabeza se parece bastante más: arrugas, aletas de la nariz, párpados. Pesa demasiado para un navegador, así que hace falta un servidor propio. Esta copia viene sin él. Pon su dirección en `SERVIDOR` (`busto/red.ts`) y haz que conteste:
+Con una red que mida hacia dónde mira cada punto de la piel, la cabeza se parece bastante más: arrugas, aletas de la nariz, párpados. Pesa demasiado para un navegador, así que hace falta un servidor propio. Esta copia viene sin él. Pon su dirección en `relieve` (`entorno.ts`) y haz que conteste:
 
 - **`GET`** → `{"listo": true}` si puede trabajar.
 - **`POST`** con un PNG de 512 × 512 → 786 432 bytes con signo (`512 · 512 · 3`), por filas. Son las normales de cada píxel por 127: X a la derecha, Y arriba, Z hacia la cámara; el fondo, ceros. Cada byte viaja restado del mismo canal del píxel de su izquierda (el primero de cada fila va tal cual), para que se comprima mejor.
 
-Está hecho para [DAViD](https://github.com/microsoft/DAViD), de Microsoft (MIT), en su versión base de normales. **Entonces las fotos sí salen del navegador:** abre `connect-src` en `src/index.html`, corrige el texto del diálogo (`cara/captura.html`) y díselo al paciente.
+Está hecho para [DAViD](https://github.com/microsoft/DAViD), de Microsoft (MIT), en su versión base de normales. **Entonces las fotos sí salen del navegador:** abre `connect-src` en `src/index.html`, corrige el texto del diálogo (`privacidad`, también en `entorno.ts`) y díselo al paciente.
 
 ## Rehacer la cabeza base
 

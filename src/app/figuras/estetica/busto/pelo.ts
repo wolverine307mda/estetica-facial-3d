@@ -197,3 +197,33 @@ export function medirPelo(b: Base, pos: ArrayLike<number>, camaras: Camara[], fo
   });
   return { hay, alto };
 }
+
+/**
+ * Lo que el pelo suelto tapa de la piel en cada foto (por foto y por vértice de la base, 0–1): un mechón por la mejilla o una coleta sobre el hombro no
+ * son ni el color ni el relieve de lo que hay debajo.
+ */
+export function bajoElPelo(b: Base, pos: ArrayLike<number>, camaras: Camara[], mapas: Mapa[], hay: ArrayLike<number>): Float32Array[] {
+  const nv = b.nv, { ini, vec } = vecindad(nv, b.idx), { barba } = b.partes;
+  const nacen: number[] = [];
+  for (let v = 0; v < nv; v++) if (hay[v] > 0.3) nacen.push(v);
+  const lejos = lejosDe(pos, ini, vec, nacen, 0.2);
+  return mapas.flatMap((m, i) => {
+    if (i && mapas[i - 1].foto === m.foto) return [];
+    const c = camaraDe(m, camaras[m.foto]), r = pintar(c, pos, b.idx), ve = seVen(r, 0.03), L = m.lado, s = new Float32Array(nv);
+    let enBarbilla = 0, n = 0;
+    for (let v = 0; v < nv; v++) {
+      if (ve[v] < 0.5) continue;
+      const x = Math.round(r.uv[v * 3]), y = Math.round(r.uv[v * 3 + 1]);
+      if (x < 4 || y < 4 || x >= L - 4 || y >= L - 4) continue;
+      const o = y * L + x;
+      s[v] = suave(0.25, 0.6, Math.max(m.pelo.m[o], m.pelo.m[o - 4], m.pelo.m[o + 4], m.pelo.m[o - 4 * L], m.pelo.m[o + 4 * L]) / 255) * suave(0.04, 0.1, lejos[v]);
+      if (barba[v] > 0.5 && Math.abs(pos[v * 3]) < 0.1) {
+        enBarbilla += m.pelo.m[o] / 255;
+        n++;
+      }
+    }
+    // a quien lleva barba se la cuenta como pelo: esa es suya y se queda
+    if (n && enBarbilla / n > 0.35) for (let v = 0; v < nv; v++) s[v] *= 1 - barba[v];
+    return [s];
+  });
+}

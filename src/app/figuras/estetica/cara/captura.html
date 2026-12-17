@@ -10,16 +10,26 @@
     @case ('inicio') {
       <div class="cuerpo">
         <p>
-          Hace una cabeza 3D con la cara, el pelo, las orejas y el cuello del paciente. Las zonas, el plan y el PDF siguen funcionando igual,
-          pero sobre ella. Lo mejor es un <strong>vídeo girando la cabeza despacio</strong> de un lado a otro; también valen varias fotos:
+          Sale una cabeza en 3D con su cara, su pelo, sus orejas y su cuello, y las zonas, el plan y el PDF pasan a verse sobre ella. Lo mejor es un <strong>vídeo girando la cabeza despacio</strong> de un lado a otro; también valen varias fotos:
           una de frente y una o dos de cada lado.
         </p>
         <ul class="consejos">
           <li>Luz suave y pareja de frente, sin sombras fuertes ni contraluz.</li>
-          <li>Ojos abiertos mirando al frente de la cara, boca cerrada, sin gafas y con las orejas a la vista.</li>
+          <li>Ojos abiertos mirando al frente de la cara, boca cerrada y sin gafas. Si el pelo tapa las orejas, mejor por detrás de ellas.</li>
           <li>Que gire la cabeza, no la cámara: unos 60° a cada lado. Al final, barbilla arriba, para ver la papada.</li>
           <li>Que entren la cabeza entera y el cuello. Las fotos, todas con la misma cámara y sin recortar.</li>
         </ul>
+        <fieldset class="peinado">
+          <legend>El pelo</legend>
+          <div>
+            @for (p of peinados; track p.nombre) {
+              <label [class.puesto]="peinado() === p.id">
+                <input type="radio" name="peinado" [checked]="peinado() === p.id" (change)="peinado.set(p.id)" />
+                {{ p.nombre }}
+              </label>
+            }
+          </div>
+        </fieldset>
         <label class="permiso">
           <input type="checkbox" [checked]="permiso()" (change)="permiso.set($any($event.target).checked)" />
           <span>El paciente ha dado su consentimiento para usar su imagen en esta consulta.</span>
@@ -41,17 +51,16 @@
           <input type="checkbox" [checked]="espejo()" (change)="espejo.set($any($event.target).checked)" />
           <span>Lo que voy a subir son selfies en espejo (los letreros salen al revés)</span>
         </label>
-        <p class="privado">
-          Las imágenes se procesan en este dispositivo y no se envían a ningún sitio. La cabeza terminada se queda solo en este navegador. La
-          primera vez se descargan unos 30 MB: la cabeza de partida y los modelos de MediaPipe, de Google.
-        </p>
+        <p class="privado">{{ entorno.privacidad }} La primera vez se descargan unos 30 MB: la cabeza de partida y los modelos de MediaPipe, de Google.</p>
         <button type="button" class="enlace" (click)="ejemplo()">¿Sin paciente a mano? Prueba con una cabeza de ejemplo</button>
         @if (actual(); as a) {
           <p class="ficha">
             La cabeza de ahora: {{ a.fotos === 1 ? 'una foto' : a.fotos + ' fotos' }}, hecha el {{ fecha(a.fecha) }}. Su contorno se aparta del de las
             fotos {{ a.error.toFixed(1).replace('.', ',') }} mm de media. {{ loAproximado(a) }}
           </p>
-          <button type="button" class="enlace quitar" (click)="quitarCara()">Borrarla y volver a la cabeza de porcelana</button>
+          @if (entorno.borrar) {
+            <button type="button" class="enlace quitar" (click)="quitarCara()">Borrarla y volver a la cabeza de porcelana</button>
+          }
         }
       </div>
     }

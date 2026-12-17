@@ -18,6 +18,8 @@ export interface VistaBusto {
   S: Superficie;
   /** la forma sola, en arcilla, o con su piel */
   arcilla(si: boolean): void;
+  /** para una foto: entera, aunque aún esté apareciendo, y con su piel si se pide. Devuelve cómo dejarla como estaba */
+  posar(conPiel: boolean): () => void;
   /** lo que se anima */
   cuadro(dt: number): void;
   /** al cambiar el tamaño del lienzo (alto en píxeles de la tarjeta) o la lente: de ahí sale lo fino que puede ser un pelo */
@@ -149,6 +151,15 @@ export async function montarBusto(T: Tres, renderer: THREE.WebGLRenderer, b: Bus
     arcilla(si) {
       hacia = si ? 1 : 0;
       if (quieto) propias.uArcilla.value = arc = hacia;
+    },
+    posar(conPiel) {
+      const [n, a] = [propias.uNivel.value, propias.uArcilla.value];
+      propias.uNivel.value = 9;
+      if (conPiel) propias.uArcilla.value = 0;
+      return () => {
+        propias.uNivel.value = n;
+        propias.uArcilla.value = a;
+      };
     },
     cuadro(dt) {
       if (nivel < caja.max.y + 0.2) {

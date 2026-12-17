@@ -143,20 +143,20 @@ export const numeros = (marcas: MarcaPlan[]): Map<string, number> =>
 /** la misma marca al otro lado de la cara */
 export const reflejar = (xs: number[]): number[] => xs.map((v, i) => (i % 3 === 0 ? -v : v));
 
-const CLAVE = 'estetica-facial-plan-v1';
+export const CLAVE_PLAN = 'estetica-facial-plan-v1';
 
 /** el plan en curso se guarda solo en este navegador (lleva el nombre del paciente: no sale del dispositivo) */
-export function guardarPlan(plan: Plan): void {
+export function guardarPlan(plan: Plan, clave = CLAVE_PLAN): void {
   try {
-    localStorage.setItem(CLAVE, JSON.stringify(plan));
+    localStorage.setItem(clave, JSON.stringify(plan));
   } catch {
     /* sin espacio o en privado: se pierde al cerrar, nada más */
   }
 }
 
-export function leerPlan(): Plan {
+export function leerPlan(clave = CLAVE_PLAN): Plan {
   try {
-    const crudo = JSON.parse(localStorage.getItem(CLAVE) ?? 'null') as Partial<Plan> | null;
+    const crudo = JSON.parse(localStorage.getItem(clave) ?? 'null') as Partial<Plan> | null;
     if (!crudo || !Array.isArray(crudo.marcas)) return planVacio();
     const base = planVacio();
     return {

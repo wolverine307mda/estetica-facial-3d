@@ -5,6 +5,7 @@
 :root {
   /* el color de marca: tiñe la zona elegida, los botones activos y los acentos */
   --brand: #ff7a1f;
+  --on-brand: #050f16; /* lo escrito encima de él */
   --acento: color-mix(in srgb, var(--brand) 60%, var(--texto));
   --tono-titulo: #ffb27a;
 
@@ -25,14 +26,20 @@
   --brillo: none;
   --sombra-interior: none;
   --elev-2: none;
+  --elev-3: 0 14px 34px rgba(0, 0, 0, 0.34);
   --sombra-flota: 0 8px 24px rgba(0, 0, 0, 0.28);
 
   /* forma y movimiento */
+  --radio-m: 18px;
   --radio-l: 24px;
   --radio-xl: 30px;
   --dur-1: 160ms;
   --dur-2: 240ms;
+  --dur-3: 420ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);
+  --tactil: 44px; /* lo menos que mide algo que se pulsa */
+  --seguro-arriba: env(safe-area-inset-top, 0px);
 
   /* tipografía (las del sistema: nada que descargar) */
   --font-text: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -54,6 +61,7 @@
   --warn: #9a6200;
   --tono-titulo: #a34200;
   --acento: color-mix(in srgb, var(--brand) 45%, var(--texto));
+  --elev-3: 0 14px 34px rgba(20, 30, 40, 0.12);
   --sombra-flota: 0 8px 24px rgba(11, 21, 28, 0.12);
   color-scheme: light;
 }

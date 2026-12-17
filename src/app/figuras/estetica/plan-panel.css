@@ -1,39 +1,27 @@
-/* El panel del plan de tratamiento: va dentro de .info, que ya pone el cristal, el relleno y el desplazamiento */
+/* El panel del plan de tratamiento: va dentro de .info, que ya pone el fondo, el relleno y el desplazamiento */
 :host {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-}
-.ceja {
-  margin: 0;
-  font: 500 11px/1.2 var(--font-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--soft);
+  gap: 26px;
 }
 h3 {
-  margin: 4px 0 6px;
-  font: 500 var(--step-title, 22px) / 1.1 var(--font-text);
+  margin: 0 0 6px;
+  font: 500 clamp(1.4rem, 1.1rem + 0.6vw, 1.75rem) / 1.1 var(--font-text);
   letter-spacing: -0.02em;
   color: var(--tono-titulo);
 }
 h4 {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 600;
+  font: 500 15px/1.3 var(--font-text);
 }
 .suave {
   margin: 0;
   color: var(--soft);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.bloque {
-  padding-top: 16px;
-  border-top: 1px solid var(--vidrio-borde);
+  font-size: 14px;
+  line-height: 1.5;
 }
 svg {
   width: 18px;
@@ -58,30 +46,33 @@ button:disabled {
 .herr {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--tarjeta-2);
 }
 .herr button {
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 9px 4px 7px;
-  border-radius: 12px;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio);
+  gap: 5px;
+  padding: 10px 2px 8px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
   color: var(--texto);
-  font-size: 11.5px;
+  font-size: 12px;
   transition:
     background-color var(--dur-2) var(--ease-out),
     color var(--dur-2);
 }
 .herr button[aria-pressed='true'] {
   background: var(--texto);
-  border-color: var(--texto);
   color: var(--fondo);
 }
 .pista {
+  min-height: 2.9em; /* las pistas miden una o dos líneas: que lo de abajo no baile al cambiar de herramienta */
   margin: 10px 0 0;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.45;
   color: var(--soft);
 }
@@ -91,31 +82,35 @@ button:disabled {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .interruptor {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 10px;
+  min-height: var(--tactil);
+  font-size: 14px;
   cursor: pointer;
 }
 .interruptor input {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
   accent-color: var(--brand);
 }
 .sec {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  padding: 0 16px;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio);
+  background: color-mix(in srgb, var(--texto) 9%, transparent);
   color: var(--texto);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 /* —— productos —— */
@@ -127,19 +122,18 @@ button:disabled {
 .productos button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 0 11px 0 9px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px 0 12px;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio);
+  background: color-mix(in srgb, var(--texto) 8%, transparent);
   color: var(--texto);
-  font-size: 12.5px;
+  font-size: 14px;
 }
 .productos button[aria-pressed='true'] {
-  border-color: var(--texto);
-  box-shadow: inset 0 0 0 1px var(--texto);
-  font-weight: 600;
+  background: var(--texto);
+  color: var(--fondo);
 }
 i {
   display: inline-block;
@@ -152,23 +146,27 @@ i {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  margin-top: 12px;
-  font-size: 12.5px;
+  gap: 8px 14px;
+  margin-top: 14px;
+  font-size: 14px;
   color: var(--soft);
+}
+.dosis > span {
+  flex-basis: 100%;
 }
 .dosis label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 input[type='number'] {
-  width: 64px;
-  min-height: 30px;
-  padding: 0 6px;
-  border-radius: 8px;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio-fuerte, var(--vidrio));
+  width: 62px;
+  min-height: 36px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 10px;
+  background: var(--tarjeta-2);
   color: var(--texto);
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -177,18 +175,14 @@ input[type='number'] {
 
 /* —— marcas —— */
 .cuenta {
-  min-width: 22px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--vidrio-fuerte, var(--vidrio));
-  font-size: 11.5px;
-  font-weight: 500;
   color: var(--soft);
-  text-align: center;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-.marcas {
+.marcas,
+.totales {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -198,86 +192,76 @@ input[type='number'] {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
-  padding: 7px 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--vidrio-borde) 60%, transparent);
+  min-height: 52px;
 }
 .num {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 2px solid;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .que {
   display: grid;
   min-width: 0;
 }
-.que strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
-}
+.que strong,
 .que small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+}
+.que strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.que small {
+  font-size: 13px;
   color: var(--soft);
 }
 .cant {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: 5px;
+  font-size: 13px;
   color: var(--soft);
-}
-.cant input {
-  width: 58px;
 }
 .quitar {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
+  margin-right: -10px;
   border: 0;
   border-radius: 50%;
   background: transparent;
   color: var(--soft);
 }
 .quitar svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 /* —— totales —— */
-.totales {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .totales li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 9px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--vidrio);
-  border: 1px solid var(--vidrio-borde);
+  gap: 6px 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--tarjeta-2);
 }
 .tn {
-  font-size: 13px;
+  font-size: 15px;
 }
 .totales strong {
-  font-size: 14px;
+  font-size: 16px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .env {
@@ -285,27 +269,25 @@ input[type='number'] {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
-  font-size: 12.5px;
+  gap: 6px;
+  font-size: 13px;
   color: var(--soft);
 }
 .env input {
-  width: 56px;
-  min-height: 26px;
+  background: var(--tarjeta);
 }
 
 /* —— datos del informe —— */
 .campos {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 12px;
 }
 .campo {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  font-size: 12px;
-  color: var(--soft);
+  font-size: 14px;
 }
 .campo.ancho,
 .campo:first-child {
@@ -314,15 +296,15 @@ input[type='number'] {
 .campo input,
 .campo textarea {
   width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
+  min-height: var(--tactil);
+  padding: 10px 12px;
   box-sizing: border-box;
-  border-radius: 10px;
-  border: 1px solid var(--vidrio-borde);
-  background: var(--vidrio-fuerte, var(--vidrio));
+  border: 0;
+  border-radius: 12px;
+  background: var(--tarjeta-2);
   color: var(--texto);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px; /* con menos, el iPhone acerca la página al escribir */
   resize: vertical;
 }
 input:focus-visible,
@@ -337,8 +319,6 @@ button:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--vidrio-borde);
 }
 .primario {
   display: inline-flex;
@@ -346,44 +326,45 @@ button:focus-visible {
   justify-content: center;
   gap: 8px;
   flex: 1;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 18px;
   border: 0;
   border-radius: 999px;
   background: var(--texto);
   color: var(--fondo);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .acciones .sec {
-  min-height: 44px;
-}
-.aviso {
-  font-size: 12px;
+  min-height: 48px;
 }
 @media (hover: hover) {
   .herr button:not([aria-pressed='true']):hover,
-  .productos button:hover,
+  .productos button:not([aria-pressed='true']):hover,
+  .quitar:hover,
   .sec:not(:disabled):hover {
-    border-color: color-mix(in srgb, var(--texto) 28%, transparent);
+    background: color-mix(in srgb, var(--texto) 15%, transparent);
   }
-  .quitar:hover {
-    color: var(--texto);
-    background: color-mix(in srgb, var(--texto) 8%, transparent);
+}
+/* en el móvil las herramientas van en la barra de encima de la cara: aquí solo se dice cuál está puesta */
+.cual {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .cual {
+    display: inline;
+  }
+  .herr,
+  .deshacer {
+    display: none;
+  }
+  .pista {
+    margin-top: 0;
   }
 }
 @media (max-width: 560px) {
-  .herr button span {
-    font-size: 10.5px;
-  }
-  .marcas li {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .cant {
-    grid-column: 2 / 3;
-  }
-  .quitar {
-    grid-row: 1;
-    grid-column: 3;
+  input[type='number'] {
+    font-size: 16px;
   }
 }

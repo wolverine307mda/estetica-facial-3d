@@ -87,7 +87,8 @@ function tirar(d: Destino, usa: number[], m: Mapa, foto: Camara, pos: ArrayLike<
 }
 
 export function encajar(b: Base, fotos: FotoLista[], mapas: Mapa[], op: OpcionesEncaje = {}): Encaje {
-  const comun = { focal: op.focal, holguraFocal: op.holguraFocal };
+  // una foto sola y sin relieve no dice desde qué distancia está hecha: se supone la de un móvil y casi no se toca, que si no la cabeza se deforma
+  const comun = { focal: op.focal, holguraFocal: op.holguraFocal ?? (fotos.length === 1 && mapas.some((m) => m.claro) ? 0.04 : undefined) };
   let F = ajustarForma(b, fotos, { ...comun, rigidez: 20, vueltas: 14 });
   const { boca, cuencas, borde: filo, hombros } = b.partes;
   // lo que se compara con el relieve: la piel, sin lo de dentro de los ojos y la boca (donde hay pelo ya lo quita el recorte de cada foto)

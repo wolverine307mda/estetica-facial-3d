@@ -1,5 +1,7 @@
 import { lejosDe, trozos } from './camino';
 import { centro, type Camara } from './camara';
+import type { Melena } from './melena';
+import { buscarNudo, conSuerte, peinarMelena, peinarRecogido, type Peinado } from './peinado';
 import { vecindad, type Piel, type Pixeles } from './piel';
 
 // El pelo de verdad: pelos sueltos que nacen en la cabeza, la barba, las cejas y los párpados, encima de la piel que ya lleva pintada la foto. La foto
@@ -8,7 +10,7 @@ import { vecindad, type Piel, type Pixeles } from './piel';
 // Hacia dónde va cada pelo se lee en las fotos (en cada trocito, la dirección en la que el dibujo cambia menos) y, donde no se ve o no está claro, se
 // sigue cómo crece en casi todo el mundo: desde el remolino de la coronilla hacia fuera; la barba, hacia abajo; las cejas, hacia las sienes.
 
-/** Cada pelo es una curva de tres puntos. Todo seguido, un pelo detrás de otro. */
+/** Cada pelo es una curva de tres puntos, o varias seguidas si es largo. Todo seguido, un pelo detrás de otro. */
 export interface Mechones {
   n: number;
   /** raíz, punto de control y punta (3 × 3 por pelo) */
@@ -19,6 +21,8 @@ export interface Mechones {
   color: Uint8Array;
   /** grosor (unidades de la cabeza) */
   ancho: Float32Array;
+  /** si la curva viene de otra o sigue en otra, y el número del pelo (peinado.ts). Las cabezas de antes de la 1.7 no lo llevan: todos sueltos */
+  tramo?: Uint8Array;
 }
 
 export interface DatosMechones {
@@ -43,6 +47,10 @@ export interface DatosMechones {
   fotos: { camara: Camara; foto: Pixeles }[];
   /** por ojo: el filo del párpado de arriba, de la comisura de fuera a la de dentro, y el centro del globo */
   ojos: { arriba: number[][]; centro: number[] }[];
+  /** el pelo que cae por debajo de la cabeza, si lo lleva largo y suelto */
+  melena?: Melena | null;
+  /** cómo lo lleva; si no se dice, se mira en las fotos */
+  peinado?: Peinado;
   /** cuántos pelos en total, como mucho */
   tope?: number;
 }
@@ -114,10 +122,12 @@ function estructura(f: Pixeles, radio: number): Float32Array {
 }
 
 /** Hacia dónde crece el pelo en cada vértice si nadie dice otra cosa (en el plano de la piel, sin normalizar). */
-function costumbre(x: number, y: number, z: number, n: number[], C: number[], enCabeza: boolean, enCeja: boolean): number[] {
+function costumbre(x: number, y: number, z: number, n: number[], C: number[], enCabeza: boolean, enCeja: boolean, largo: boolean, nudo: number[] | null): number[] {
   let d: number[];
   const lado = x >= 0 ? 1 : -1;
   if (enCeja) d = [lado, 0.32 - 1.5 * Math.max(0, Math.abs(x) - 0.2), -0.35];
+  else if (enCabeza && nudo) d = [nudo[0] - x + 0.5 * x * suave(0, 0.35, z), nudo[1] - y, nudo[2] - z]; // recogido: todo hacia el nudo, abriéndose algo por delante
+  else if (enCabeza && largo) d = [1.1 * Math.max(-1, Math.min(1, x / 0.16)) * (0.2 + 0.8 * suave(-0.5, 0.05, z)), -1, -0.5 * suave(-0.2, 0.3, z)]; // con raya en medio: a los lados, algo hacia atrás, y abajo
   else if (enCabeza) {
     // desde el remolino (arriba y algo atrás) hacia fuera
     const p = [x - C[0], y - C[1], z - C[2]], l = Math.hypot(...p) || 1;
@@ -130,6 +140,24 @@ function costumbre(x: number, y: number, z: number, n: number[], C: number[], en
   } else d = y > -0.13 && Math.abs(x) < 0.2 && z > 0.35 ? [lado * 0.8, -0.7, 0] : [lado * 0.05, -1, 0.3]; // bigote, a los lados; lo demás, abajo
   const h = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
   return d.map((a, q) => a - h * n[q]);
+}
+
+/** Cuánto van los pelos en paralelo en trozos de un par de centímetros (0–1), en lo que enseña bien cada foto de la cabeza. */
+function paralelo(D: DatosMechones, nor: ArrayLike<number>): number {
+  let s = 0, n = 0;
+  D.fotos.forEach(({ camara: c, foto }, k) => {
+    const P = centro(c), J = estructura(foto, (0.04 * c.f) / Math.hypot(P[0], P[1] - 0.15, P[2] - 0.3)), { R, t, f, u0, v0 } = c;
+    for (let v = 0; v < nor.length / 3; v++) {
+      if (D.hay[v] < 0.85 || D.piel.ven[k][v] < 0.35) continue;
+      const x = D.pos[v * 3], y = D.pos[v * 3 + 1], z = D.pos[v * 3 + 2], d = R[6] * x + R[7] * y + R[8] * z + t[2];
+      const u = Math.round((f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d + u0), h = Math.round((f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d + v0);
+      if (u < 2 || h < 2 || u >= foto.width - 2 || h >= foto.height - 2) continue;
+      const o = (h * foto.width + u) * 3;
+      s += Math.hypot(J[o] - J[o + 2], 2 * J[o + 1]) / (J[o] + J[o + 2] + 1e-3);
+      n++;
+    }
+  });
+  return n > 60 ? s / n : 0;
 }
 
 export function hacerMechones(D: DatosMechones): Mechones {
@@ -220,19 +248,28 @@ export function hacerMechones(D: DatosMechones): Mechones {
   tupido = alisa(tupido, 6);
   // barba de verdad es la que oscurece mucho y además tiene dibujo de pelos. Una barba de un día o una sombra oscurecen poco y salen lisas: para eso
   // basta la foto, y ponerles pelos encima le dejaría barba a quien va afeitado
-  let area = 0, conBarba = 0, clarisima = new Float32Array(nv);
+  let area = 0, conBarba = 0, deFrente = 0, enFrente = 0, clarisima = new Float32Array(nv);
   for (let v = 0; v < nv; v++) {
-    clarisima[v] = D.barba[v] * vistoUv[v] * suave(0.5, 0.9, barbuda[v]) * suave(0.07, 0.18, aspero[v]);
-    area += D.barba[v] * vistoUv[v];
+    // (debajo de la barbilla no prueba nada: está siempre a la sombra, y quien tiene barba la tiene también en la cara)
+    const enCara = suave(-0.6, -0.25, nor[v * 3 + 1]) * vistoUv[v] * D.barba[v];
+    clarisima[v] = enCara * suave(0.5, 0.9, barbuda[v]) * suave(0.07, 0.18, aspero[v]);
+    area += enCara;
     conBarba += clarisima[v];
+    // la barbilla y el bigote: a los lados, la sombra de una melena engaña
+    const centro = suave(0.17, 0.12, Math.abs(D.canon[v * 3])) * suave(0.1, 0.4, nor[v * 3 + 2]);
+    deFrente += centro * enCara;
+    enFrente += centro * clarisima[v];
   }
+  const laHay = suave(0.14, 0.24, enFrente / Math.max(1, deFrente));
   // quien solo lleva bigote o perilla tiene poca, pero en su sitio no hay duda
   const deVerdad = suave(0.03, 0.1, conBarba / Math.max(1, area));
   clarisima = alisa(clarisima, 14);
   // y en un trozo con cuerpo (de 1 a 3 cm²) que en algún sitio sea cerrado: lo demás es un pliegue, una sombra o la barba de un día bajo la barbilla
   const { area: mide, pico } = trozos(clarisima, 0.3, idx, pos, ini, vec);
   clarisima = clarisima.map((x, v) => x * suave(0.0027, 0.008, mide[v]) * suave(0.55, 0.75, pico[v]));
-  cara = cara.map((x, v) => x * Math.max(deVerdad, suave(0.35, 0.6, clarisima[v])));
+  // por el cuello solo le baja a quien la lleva cerrada
+  const cerrada = suave(0.22, 0.32, conBarba / Math.max(1, area));
+  cara = cara.map((x, v) => x * laHay * Math.max(deVerdad, suave(0.35, 0.6, clarisima[v])) * (cerrada + (1 - cerrada) * suave(-0.75, -0.4, nor[v * 3 + 1]) * suave(-0.3, -0.22, D.canon[v * 3 + 1])));
 
   // lo rapado: a los lados y en la nuca, entre el pelo y la barba, donde la foto enseña pelos cortísimos sobre la piel (patillas, degradados)
   const cerca: number[] = [];
@@ -240,7 +277,7 @@ export function hacerMechones(D: DatosMechones): Mechones {
   const lejos = lejosDe(pos, ini, vec, cerca, 0.5);
   let rapado = new Float32Array(nv);
   for (let v = 0; v < nv; v++)
-    rapado[v] = vistoUv[v] * suave(0.4, 0.25, lejos[v]) * suave(0.27, 0.17, D.canon[v * 3 + 2]) * suave(0, 0.09, D.canon[v * 3 + 1]) * Math.max(suave(0.03, 0.26, pelada(v)) * suave(0.03, 0.06, fino[v]), suave(0.055, 0.1, fino[v])) * (1 - suave(0.1, 0.4, D.oreja[v])) * suave(0.1, 0.35, D.luz[v]);
+    rapado[v] = vistoUv[v] * suave(0.4, 0.25, lejos[v]) * suave(0.27, 0.17, D.canon[v * 3 + 2]) * suave(0, 0.09, D.canon[v * 3 + 1]) * Math.max(suave(0.03, 0.26, pelada(v)) * suave(0.03, 0.06, fino[v]), suave(0.055, 0.1, fino[v])) * (1 - suave(0.1, 0.4, D.oreja[v])) * suave(0.1, 0.35, D.luz[v]) * Math.max(laHay, suave(0.26, 0.36, D.canon[v * 3 + 1])); // por debajo del alto de la oreja, solo a quien lleva barba
   rapado = alisa(rapado, 1).map((x, v) => x * (1 - Math.max(suave(0.45, 0.95, hay[v]), suave(0.5, 0.95, cara[v]))));
 
   // —— hacia dónde ——
@@ -252,6 +289,9 @@ export function hacerMechones(D: DatosMechones): Mechones {
   }
   for (let q = 0; q < 3; q++) C[q] = nC ? C[q] / nC : [0, 0.35, -0.15][q];
   C[0] = 0;
+  // —— ¿corto o recogido? Tirante hacia atrás, los pelos van en paralelo mucho trecho ——
+  const recogido = !D.melena && (D.peinado === 'recogido' || (!D.peinado && paralelo(D, nor) > 0.46));
+  const nudo = recogido ? buscarNudo(pos, hay, alto) : null, K = nudo && [0, 1, 2].map((q) => pos[nudo.v * 3 + q]);
   let T = new Float32Array(nv * 6); // xx, xy, xz, yy, yz, zz
   const suma = (t: Float32Array, v: number, d: number[], w: number): void => {
     const l = Math.hypot(d[0], d[1], d[2]);
@@ -306,7 +346,7 @@ export function hacerMechones(D: DatosMechones): Mechones {
   let dir = new Float32Array(nv * 3);
   for (let v = 0; v < nv; v++) {
     const n = [nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]];
-    const d0 = costumbre(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2], n, C, hay[v] > Math.max(cara[v], cejas[v]), cejas[v] > cara[v] && cejas[v] > hay[v]);
+    const d0 = costumbre(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2], n, C, hay[v] > Math.max(cara[v], cejas[v]), cejas[v] > cara[v] && cejas[v] > hay[v], !!D.melena, K);
     suma(T, v, d0, 0.14);
     // la dirección que manda, por el método de la potencia, empezando por la de costumbre
     let d = d0.map((x) => x + 1e-4);
@@ -362,13 +402,14 @@ export function hacerMechones(D: DatosMechones): Mechones {
 
   // —— a repartir: cuántos pelos por trozo de piel ——
   const tope = D.tope ?? 60000;
-  const curva: number[] = [], normal: number[] = [], color: number[] = [], ancho: number[] = [];
+  const curva: number[] = [], normal: number[] = [], color: number[] = [], ancho: number[] = [], tramo: number[] = [];
   const area3 = (t: number): number => {
     const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
     const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], wx = pos[c] - pos[a], wy = pos[c + 1] - pos[a + 1], wz = pos[c + 2] - pos[a + 2];
     return Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
   };
-  const siembra = (que: 'pelo' | 'barba' | 'ceja' | 'rapado', densidad: (v: number) => number, porUnidad2: number, max: number): void => {
+  /** puntos al azar de la piel, más donde hay más densidad */
+  const sembrador = (densidad: (v: number) => number): { total: number; nace: () => { p: number[]; v: number } } => {
     const acum: number[] = [], tri: number[] = [];
     let total = 0;
     for (let t = 0; t < idx.length; t += 3) {
@@ -378,8 +419,6 @@ export function hacerMechones(D: DatosMechones): Mechones {
       acum.push(total);
       tri.push(t);
     }
-    if (!total) return;
-    const n = Math.min(max, Math.round(total * porUnidad2));
     const nace = (): { p: number[]; v: number } => {
       const x = r() * total;
       let a = 0, b = acum.length - 1;
@@ -394,6 +433,12 @@ export function hacerMechones(D: DatosMechones): Mechones {
       const p = [0, 1, 2].map((q) => (1 - u - w) * pos[idx[t] * 3 + q] + u * pos[idx[t + 1] * 3 + q] + w * pos[idx[t + 2] * 3 + q]);
       return { p, v: idx[t + (u > 0.5 ? 1 : w > 0.5 ? 2 : 0)] };
     };
+    return { total, nace };
+  };
+  const siembra = (que: 'pelo' | 'barba' | 'ceja' | 'rapado', densidad: (v: number) => number, porUnidad2: number, max: number): void => {
+    const { total, nace } = sembrador(densidad);
+    if (!total) return;
+    const n = Math.min(max, Math.round(total * porUnidad2));
     // largo, cuánto se despega de la piel y grosor según dónde nace
     const medidas = (v: number): { largo: number; sube: number; grueso: number } => {
       if (que === 'pelo') {
@@ -482,6 +527,7 @@ export function hacerMechones(D: DatosMechones): Mechones {
       curva.push(...a, ...b, ...c);
       normal.push(...[0, 1, 2].map((k) => Math.round(127 * Math.max(-1, Math.min(1, nor[n1 + k])))));
       ancho.push(M.grueso * (0.7 + 0.6 * r()) * (0.4 + 0.6 * entero));
+      tramo.push(conSuerte(r()));
       // el color: el de la foto en ese sitio si ahí es pelo; si lo que se ve es piel entre pelos, el del pelo de esta persona
       const luzG = (g?.luz ?? 1) * (0.65 + 0.7 * r());
       const pinta = (u: number, oscuro: number): void => {
@@ -498,12 +544,17 @@ export function hacerMechones(D: DatosMechones): Mechones {
   };
   // 1 unidad² ≈ 372 cm²
   // (en el flequillo el borde lo dibuja la foto: pelos sueltos ahí parecerían barba)
-  siembra('pelo', (v) => {
+  const dondePelo = (v: number): number => {
     const f = suave(0.2, 0.35, D.canon[v * 3 + 2]);
     return suave(0.25 + 0.25 * f, 0.8 + 0.12 * f, hay[v]);
-  }, 22000, Math.round(tope * 0.62));
+  };
+  if (D.melena) peinarMelena({ pos, nor, ini, vec, hay, dir, tono, suyo: deCabeza, melena: D.melena, nace: sembrador(dondePelo).nace, pega, azar: r }, { curva, normal, color, ancho, tramo });
+  else if (nudo) {
+    const borde = (v: number): number => suave(0.25, 0.45, hay[v]) * suave(0.95, 0.7, hay[v]) * suave(0.1, 0.25, pos[v * 3 + 1]);
+    peinarRecogido({ pos, nor, ini, vec, hay, dir, tono, suyo: deCabeza, nace: sembrador(dondePelo).nace, borde: sembrador(borde).nace, pega, azar: r, nudo: nudo.v, mono: D.peinado === 'recogido' }, { curva, normal, color, ancho, tramo });
+  } else siembra('pelo', dondePelo, 22000, Math.round(tope * 0.62));
   siembra('barba', (v) => cara[v], 30000, Math.round(tope * 0.3));
-  siembra('rapado', (v) => rapado[v], 42000, Math.round(tope * 0.16));
+  if (!D.melena && !nudo) siembra('rapado', (v) => rapado[v], 42000, Math.round(tope * 0.16));
   siembra('ceja', (v) => cejas[v], 34000, Math.round(tope * 0.05));
 
   // —— las pestañas ——
@@ -540,9 +591,10 @@ export function hacerMechones(D: DatosMechones): Mechones {
         curva.push(...a, ...b, ...c);
         normal.push(...f.map((q) => Math.round(127 * q)));
         ancho.push(0.00072);
+        tramo.push(0);
         for (const k of [0.45, 0.6]) for (let e = 0; e < 3; e++) color.push(deCeja[e] * k);
       }
     }
   }
-  return { n: ancho.length, curva: Float32Array.from(curva), nor: Int8Array.from(normal), color: Uint8Array.from(color), ancho: Float32Array.from(ancho) };
+  return { n: ancho.length, curva: Float32Array.from(curva), nor: Int8Array.from(normal), color: Uint8Array.from(color), ancho: Float32Array.from(ancho), tramo: Uint8Array.from(tramo) };
 }

@@ -1,5 +1,6 @@
-import { computed, effect, signal } from '@angular/core';
+import { computed, effect, signal, untracked, type Signal } from '@angular/core';
 import {
+  CLAVE_PLAN,
   PRODUCTO,
   dosisInicial,
   guardarPlan,
@@ -24,9 +25,10 @@ export interface Sitio {
 }
 
 // El plan en curso con sus señales: lo comparten la pantalla (que habla con la escena) y el panel del plan. Cada cambio de marcas se puede
-// deshacer; los datos del paciente no (se escriben letra a letra). Se guarda solo en este navegador. Se crea dentro de un componente.
+// deshacer; los datos del paciente no (se escriben letra a letra). Se guarda solo en este navegador, con la clave que le den: si cambia (se ha
+// puesto la cabeza de otra persona), se abre el suyo. Se crea dentro de un componente.
 export class PlanEstado {
-  readonly plan = signal<Plan>(leerPlan());
+  readonly plan: ReturnType<typeof signal<Plan>>;
   readonly herramienta = signal<Herramienta>('punto');
   readonly producto = signal('toxina');
   /** las marcas nuevas, también en el otro lado de la cara */
@@ -38,10 +40,19 @@ export class PlanEstado {
   readonly totales = computed(() => totales(this.plan()));
   readonly numeros = computed(() => numeros(this.plan().marcas));
   readonly puedeDeshacer = signal(false);
-  private readonly historial: Plan[] = [];
+  private historial: Plan[] = [];
 
-  constructor() {
-    effect(() => guardarPlan(this.plan()));
+  constructor(clave: Signal<string> = signal(CLAVE_PLAN)) {
+    let abierta = clave();
+    this.plan = signal(leerPlan(abierta));
+    effect(() => {
+      const c = clave(), p = this.plan();
+      if (c === abierta) return guardarPlan(p, c);
+      abierta = c;
+      untracked(() => this.plan.set(leerPlan(c)));
+      this.historial = [];
+      this.puedeDeshacer.set(false);
+    });
   }
 
   private cambiar(f: (p: Plan) => Plan): void {

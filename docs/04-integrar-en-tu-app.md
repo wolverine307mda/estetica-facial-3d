@@ -45,14 +45,15 @@ El componente no trae colores propios: usa variables globales. Defínelas con lo
 
 | Variable | Para qué |
 |---|---|
-| `--brand` | Color de marca: tinte de la zona elegida, botones activos y acentos |
+| `--brand` · `--on-brand` | Color de marca (tinte de la zona elegida, botones activos y acentos) y lo que se escribe encima |
 | `--acento` · `--tono-titulo` | Texto destacado y títulos |
 | `--fondo` · `--tarjeta` · `--tarjeta-2` | Fondo de página y superficies |
 | `--texto` · `--soft` · `--warn` | Texto, texto secundario y avisos |
 | `--vidrio` · `--vidrio-fuerte` · `--vidrio-flota` · `--vidrio-borde` | Paneles, botones flotantes y bordes |
-| `--desenfoque-flota` · `--brillo` · `--sombra-interior` · `--elev-2` · `--sombra-flota` | Efecto cristal y sombras (pueden ser `none`) |
-| `--radio-l` · `--radio-xl` | Redondeo de paneles y del escenario |
-| `--dur-1` · `--dur-2` · `--ease-out` | Tiempos y curva de las transiciones |
+| `--desenfoque-flota` · `--brillo` · `--sombra-interior` · `--elev-2` · `--elev-3` · `--sombra-flota` | Efecto cristal y sombras (pueden ser `none`) |
+| `--radio-m` · `--radio-l` · `--radio-xl` | Redondeo de paneles y del escenario |
+| `--dur-1` · `--dur-2` · `--dur-3` · `--ease-out` · `--ease-in-out` | Tiempos y curvas de las transiciones |
+| `--tactil` · `--seguro-arriba` | Lo menos que mide lo que se pulsa (44 px) y el hueco de la barra de estado del móvil |
 | `--font-text` · `--font-code` | Tipografías |
 | `--step-small` · `--step-title` · `--step-head` | Tamaños de letra |
 
@@ -90,6 +91,8 @@ app-estetica { --alto: calc(100dvh - 120px) !important; }
 | `estetica-facial-giro` | Si la cabeza gira sola |
 
 La cabeza del paciente va a **IndexedDB** (base `estetica-facial`, almacén `busto`): solo la última, hasta que se borra desde el diálogo. No se guardan las fotos, pero es su cara.
+
+Para guardarla en otro sitio (por usuario, en tu servidor), da tu propio `ENTORNO` (`entorno.ts`) en los `providers` de la ruta: dónde se lee y se guarda la cabeza, la clave del plan y el texto de privacidad del diálogo. `busto/embalar.ts` la deja en un solo archivo.
 
 Si tu aplicación tiene usuarios, quizá quieras limpiar el plan y la cabeza al cerrar sesión, o guardarlo en tu servidor **con las medidas que exijan los datos de salud**. El formato del plan está en [03-plan-y-pdf.md](03-plan-y-pdf.md).
 

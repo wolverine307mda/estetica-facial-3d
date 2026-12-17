@@ -24,6 +24,8 @@ export interface FotoPiel {
   foto: Pixeles;
   /** 0–255 por píxel: cuánto es de la persona (cara, cuello, orejas, pelo); la ropa y el fondo, 0. Del tamaño de la foto */
   persona?: ArrayLike<number> | null;
+  /** por vértice, 0–1: cuánto de él tapa el pelo suelto en esta foto */
+  tapa?: ArrayLike<number>;
   /** cuánto vale esta foto (nitidez, 0–1) */
   calidad?: number;
 }
@@ -260,7 +262,7 @@ export function hornear(m: MallaPiel, fotos: FotoPiel[], op: OpcionesPiel = {}):
       const borde = Math.min(x, y, W - 1 - x, H - 1 - y) / (0.03 * W);
       if (borde <= 0) continue;
       leer(B[n].masc, W, H, 1, x, y, mk);
-      let vale = ve[v] * Math.min(1, borde) * mk[0];
+      let vale = ve[v] * Math.min(1, borde) * mk[0] * (1 - (f.tapa?.[v] ?? 0));
       if (deOreja && m.oreja![v] < 0.4 && deOreja[Math.round(r.uv[v * 3 + 1]) * r.W + Math.round(r.uv[v * 3])]) vale *= (1 - suave(0.1, 0.4, m.pelo![v])) * suave(0.3, 0.6, mira);
       w[v] = vale * suave(0.1, 0.42, mira);
       // la de frente manda, menos donde mira tan de refilón que su dibujo saldría estirado: ahí, la de lado

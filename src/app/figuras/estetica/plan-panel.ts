@@ -41,13 +41,12 @@ const HERRAMIENTAS: { id: Herramienta; nombre: string; icono: string; pista: str
   styleUrl: './plan-panel.css',
   template: `
     <header>
-      <p class="ceja">Plan de tratamiento</p>
       <h3>Dibuja el plan</h3>
-      <p class="suave">Elige el producto y la herramienta y marca sobre la cara. Se guarda solo en este navegador.</p>
+      <p class="suave">Elige el producto y la herramienta y marca sobre la cara. Se guarda solo, en este navegador.</p>
     </header>
 
     <section class="bloque">
-      <h4>Herramienta</h4>
+      <h4><span>Herramienta<span class="cual">: {{ herramienta().nombre.toLowerCase() }}</span></span></h4>
       <div class="herr" role="toolbar" aria-label="Herramienta">
         @for (h of herramientas; track h.id) {
           <button type="button" [attr.aria-pressed]="e().herramienta() === h.id" (click)="e().herramienta.set(h.id)" [title]="h.pista">
@@ -56,13 +55,13 @@ const HERRAMIENTAS: { id: Herramienta; nombre: string; icono: string; pista: str
           </button>
         }
       </div>
-      <p class="pista">{{ pista() }}</p>
+      <p class="pista">{{ herramienta().pista }}</p>
       <div class="fila">
         <label class="interruptor">
           <input type="checkbox" role="switch" [checked]="e().espejo()" (change)="e().espejo.set(marcado($event))" />
           <span>Espejo: también en el otro lado</span>
         </label>
-        <button type="button" class="sec" [disabled]="!e().puedeDeshacer()" (click)="e().deshacer()" title="Deshacer (Ctrl+Z)">
+        <button type="button" class="sec deshacer" [disabled]="!e().puedeDeshacer()" (click)="e().deshacer()" title="Deshacer (Ctrl+Z)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" /></svg>
           Deshacer
         </button>
@@ -210,7 +209,7 @@ export class PlanPanel {
   protected readonly plural = plural;
   protected readonly producto = computed(() => PRODUCTO[this.e().producto()]);
   protected readonly datos = computed(() => this.e().plan().datos);
-  protected readonly pista = computed(() => HERRAMIENTAS.find((h) => h.id === this.e().herramienta())?.pista ?? '');
+  protected readonly herramienta = computed(() => HERRAMIENTAS.find((h) => h.id === this.e().herramienta()) ?? HERRAMIENTAS[0]);
 
   protected nombre(m: MarcaPlan): string {
     return PRODUCTO[m.producto]?.nombre ?? m.producto;
@@ -248,7 +247,7 @@ export class PlanPanel {
   }
 }
 
-// La barra flotante sobre la cara en el modo «Plan»: las herramientas a mano sin bajar al panel (en el móvil el panel queda debajo),
+// La barra sobre la cara en el modo «Plan», solo en el móvil (en el escritorio el panel está al lado): las herramientas a mano sin bajar al panel,
 // deshacer y el producto con el que se está marcando.
 @Component({
   selector: 'app-plan-barra',
@@ -277,27 +276,24 @@ export class PlanPanel {
   `,
   styles: `
     :host {
-      position: absolute;
-      left: 50%;
-      bottom: 14px;
-      transform: translateX(-50%);
-      display: flex;
+      display: none;
       align-items: center;
       gap: 2px;
-      max-width: calc(100% - 20px);
+      max-width: 100%;
       padding: 4px;
       border-radius: 999px;
-      background: var(--vidrio-flota);
-      -webkit-backdrop-filter: var(--desenfoque-flota);
-      backdrop-filter: var(--desenfoque-flota);
-      border: 1px solid var(--vidrio-borde);
-      box-shadow: var(--elev-2);
+      background: var(--mando);
+    }
+    @media (max-width: 1023px) {
+      :host {
+        display: flex;
+      }
     }
     button {
       display: grid;
       place-items: center;
-      width: 40px;
-      height: 40px;
+      width: var(--tactil);
+      height: var(--tactil);
       flex: none;
       border: 0;
       border-radius: 50%;
@@ -327,7 +323,7 @@ export class PlanPanel {
       width: 1px;
       height: 22px;
       margin: 0 4px;
-      background: var(--vidrio-borde);
+      background: color-mix(in srgb, var(--texto) 18%, transparent);
     }
     .prod {
       display: flex;
@@ -335,8 +331,8 @@ export class PlanPanel {
       gap: 7px;
       min-width: 0;
       padding: 0 12px 0 8px;
-      font-size: 12px;
-      color: var(--soft);
+      font-size: 13px;
+      color: var(--texto);
     }
     /* ancho fijo: si cambiara con el nombre del producto, la barra (centrada) movería los botones de sitio */
     .prod span {
@@ -350,7 +346,7 @@ export class PlanPanel {
       height: 12px;
       flex: none;
       border-radius: 50%;
-      box-shadow: 0 0 0 2px color-mix(in srgb, #fff 70%, transparent);
+      outline: 2px solid color-mix(in srgb, #fff 70%, transparent);
     }
     @media (hover: hover) {
       button:not(:disabled):not([aria-pressed='true']):hover {
@@ -358,12 +354,14 @@ export class PlanPanel {
       }
     }
     @media (max-width: 560px) {
-      :host {
-        bottom: 10px;
-      }
       button {
-        width: 36px;
-        height: 36px;
+        width: 42px;
+      }
+      .sep {
+        margin: 0 1px;
+      }
+      .prod {
+        padding: 0 11px 0 7px;
       }
       .prod span {
         display: none;

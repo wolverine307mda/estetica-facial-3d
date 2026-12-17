@@ -10,7 +10,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import type { Peinado } from '../busto/peinado';
 import { loAproximado, type Busto } from '../busto/tipos';
+import { ENTORNO } from '../entorno';
 import { CASILLA_ARRIBA, CASILLAS, Coleccion } from './coleccion';
 import { escalar, nitidez, PUNTOS_CARA, type Deteccion, type Detector } from './detector';
 
@@ -42,6 +44,7 @@ export class CapturaCara {
   readonly lista = output<Busto>();
   readonly quitar = output<void>();
 
+  protected readonly entorno = inject(ENTORNO);
   private readonly dialogo = viewChild.required<ElementRef<HTMLDialogElement>>('dialogo');
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
   private readonly capa = viewChild<ElementRef<HTMLCanvasElement>>('capa');
@@ -90,6 +93,15 @@ export class CapturaCara {
     if (!this.arriba()) return this.frontal() ? 'Vuelve al frente y sube la barbilla, para ver la papada' : 'Que vuelva al frente y suba la barbilla';
     return '¡Casi! Un poco más de lado, o pulsa «Terminar»';
   });
+
+  /** cómo lleva el pelo; sin decirlo, se mira en las fotos */
+  protected readonly peinado = signal<Peinado | undefined>(undefined);
+  protected readonly peinados: { id: Peinado | undefined; nombre: string }[] = [
+    { id: undefined, nombre: 'Detectarlo' },
+    { id: 'corto', nombre: 'Corto' },
+    { id: 'recogido', nombre: 'Recogido' },
+    { id: 'suelto', nombre: 'Suelto' },
+  ];
 
   private coleccion = new Coleccion();
   private flujo: MediaStream | null = null;
@@ -467,6 +479,8 @@ export class CapturaCara {
       const { hacerBusto } = await import('../busto/hacer');
       const b = await hacerBusto(tomas, {
         espejo: this.espejo(),
+        peinado: this.peinado(),
+        relieve: this.entorno.relieve,
         senal: corte.signal,
         avisa: (parte, que) => {
           this.progreso.set(parte);

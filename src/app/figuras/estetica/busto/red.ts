@@ -3,19 +3,16 @@ import type { NormalesRed } from './mapas';
 import type { Pixeles } from './piel';
 
 // El relieve de la piel lo puede medir una red de 449 MB (DAViD, de Microsoft), demasiado grande para un navegador: hace falta un servidor propio que la
-// tenga. Sin él, que es como viene esta copia, la cabeza se hace con los puntos, las siluetas y la propia foto: se parece un poco menos y no sale nada de aquí.
-
-/** Dirección de ese servidor; vacía, no se usa ninguno. Lo que tiene que contestar está en docs/06-cara-del-paciente.md. */
-const SERVIDOR: string = '';
-export const CON_SERVIDOR = SERVIDOR !== '';
+// tenga (entorno.ts dice dónde). Sin él, que es como viene esta copia, la cabeza se hace con los puntos, las siluetas y la propia foto: se parece un
+// poco menos y no sale nada de aquí.
 
 /** lado del recorte que quiere la red */
 export const LADO_RED = 512;
 
-export async function hayRed(): Promise<boolean> {
-  if (!CON_SERVIDOR) return false;
+export async function hayRed(ruta: string): Promise<boolean> {
+  if (!ruta) return false;
   try {
-    const r = await fetch(SERVIDOR);
+    const r = await fetch(ruta);
     return r.ok && (await r.json()).listo === true;
   } catch {
     return false;
@@ -23,7 +20,7 @@ export async function hayRed(): Promise<boolean> {
 }
 
 /** El relieve de un recorte; con `n` vacío si el servidor no ha podido. */
-export async function pedirRelieve(foto: Pixeles, caja: Caja): Promise<NormalesRed> {
+export async function pedirRelieve(ruta: string, foto: Pixeles, caja: Caja): Promise<NormalesRed> {
   const nada = { n: new Float32Array(0), lado: LADO_RED, caja };
   try {
     const lienzo = document.createElement('canvas');
@@ -32,7 +29,7 @@ export async function pedirRelieve(foto: Pixeles, caja: Caja): Promise<NormalesR
     // PNG: con un JPEG la red ya ve otra piel (hasta 2,6° de diferencia)
     const png = await new Promise<Blob | null>((r) => lienzo.toBlob(r, 'image/png'));
     if (!png) return nada;
-    const r = await fetch(SERVIDOR, { method: 'POST', body: png });
+    const r = await fetch(ruta, { method: 'POST', body: png });
     if (!r.ok) return nada;
     const d = new Int8Array(await r.arrayBuffer());
     if (d.length !== LADO_RED * LADO_RED * 3) return nada;

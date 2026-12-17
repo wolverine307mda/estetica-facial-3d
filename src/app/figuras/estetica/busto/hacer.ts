@@ -5,7 +5,8 @@ import { cajaCabeza, crearRecortador, MODELO_RECORTE, segmentar, soloEsta } from
 import type { NormalesRed } from './mapas';
 import type { Encargo, Entrega, Noticia } from './obrero';
 import type { FotoBusto } from './reconstruir';
-import { cajaCara, CON_SERVIDOR, hayRed, LADO_RED, pedirRelieve } from './red';
+import { cajaCara, hayRed, LADO_RED, pedirRelieve } from './red';
+import type { Peinado } from './peinado';
 import type { Busto } from './tipos';
 
 // De las fotos elegidas al busto terminado: los puntos de la cara y el recorte del pelo y la ropa (aquí), el relieve de la piel (si hay un servidor
@@ -14,6 +15,10 @@ import type { Busto } from './tipos';
 export interface OpcionesHacer {
   /** las fotos están en espejo: se les da la vuelta antes de nada */
   espejo: boolean;
+  /** la dirección del servidor que mide el relieve de la piel (entorno.ts); vacía, no se usa */
+  relieve: string;
+  /** cómo lleva el pelo; si no se dice, se mira en las fotos */
+  peinado?: Peinado;
   senal: AbortSignal;
   avisa(parte: number, que: string): void;
 }
@@ -26,7 +31,7 @@ export function precargar(): void {
   for (const u of [MODELO_RECORTE, ARCHIVO_BASE]) fetch(u).then((r) => r.arrayBuffer()).catch(() => undefined);
 }
 
-export async function hacerBusto(tomas: Toma[], { espejo, senal, avisa }: OpcionesHacer): Promise<Busto> {
+export async function hacerBusto(tomas: Toma[], { espejo, relieve: ruta, peinado, senal, avisa }: OpcionesHacer): Promise<Busto> {
   const respira = async (): Promise<void> => {
     await new Promise((r) => setTimeout(r, 20)); // que se pinte el aviso antes de ocupar el hilo
     senal.throwIfAborted();
@@ -37,10 +42,10 @@ export async function hacerBusto(tomas: Toma[], { espejo, senal, avisa }: Opcion
   avisa(TRAMOS.puntos, 'Separando el pelo, la piel y la ropa');
   await respira();
   const fotos = await recortar(caras, respira);
-  if (CON_SERVIDOR) avisa(TRAMOS.recorte, 'Midiendo el relieve de la piel');
-  await medirRelieve(fotos, (p) => avisa(TRAMOS.recorte + p * (TRAMOS.relieve - TRAMOS.recorte), 'Midiendo el relieve de la piel'), senal);
-  const relieve = CON_SERVIDOR ? fotos.some((f) => f.redes.some((r) => r.n.length > 0)) : undefined;
-  const h = await enOtroHilo({ base: new URL(ARCHIVO_BASE, document.baseURI).href, fotos }, (p, que) => avisa(TRAMOS.relieve + p * (TRAMOS.obrero - TRAMOS.relieve), que), senal);
+  if (ruta) avisa(TRAMOS.recorte, 'Midiendo el relieve de la piel');
+  await medirRelieve(ruta, fotos, (p) => avisa(TRAMOS.recorte + p * (TRAMOS.relieve - TRAMOS.recorte), 'Midiendo el relieve de la piel'), senal);
+  const relieve = ruta ? fotos.some((f) => f.redes.some((r) => r.n.length > 0)) : undefined;
+  const h = await enOtroHilo({ base: new URL(ARCHIVO_BASE, document.baseURI).href, fotos, peinado }, (p, que) => avisa(TRAMOS.relieve + p * (TRAMOS.obrero - TRAMOS.relieve), que), senal);
   avisa(TRAMOS.obrero, 'Guardando la piel');
   const [color, normal] = [await aPng(h.color, h.lado), await aPng(h.normal, h.lado)];
   senal.throwIfAborted();
@@ -101,8 +106,8 @@ async function recortar(caras: Cara[], respira: () => Promise<void>): Promise<Fo
 }
 
 /** La cabeza entera y la cara más de cerca de cada foto. Sin red se queda solo el primer recorte, vacío: de él salen las siluetas. */
-async function medirRelieve(fotos: FotoBusto[], avance: (p: number) => void, senal: AbortSignal): Promise<void> {
-  const hay = await hayRed();
+async function medirRelieve(ruta: string, fotos: FotoBusto[], avance: (p: number) => void, senal: AbortSignal): Promise<void> {
+  const hay = await hayRed(ruta);
   let hechos = 0;
   for (const f of fotos) {
     const redes: NormalesRed[] = [];
@@ -110,7 +115,7 @@ async function medirRelieve(fotos: FotoBusto[], avance: (p: number) => void, sen
     if (hay)
       for (const c of cajas) {
         senal.throwIfAborted();
-        redes.push(await pedirRelieve(f.foto, c));
+        redes.push(await pedirRelieve(ruta, f.foto, c));
         avance(++hechos / (fotos.length * 2));
       }
     const buenas = redes.filter((r) => r.n.length);

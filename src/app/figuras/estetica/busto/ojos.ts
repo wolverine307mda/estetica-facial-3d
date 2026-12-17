@@ -1,6 +1,7 @@
 import type { Base } from './base';
-import { proyectar, type Camara } from './camara';
+import { centro as dondeEsta, proyectar, type Camara } from './camara';
 import { desde, direcciones } from './cielo';
+import { ABAJO, ARRIBA, COMISURAS } from './parpados';
 import { pintar } from './raster';
 
 // Los ojos: dos globos de verdad detrás de los párpados, no pintados en la piel. De las fotos salen dónde mira cada uno, lo grande que es el iris y los
@@ -101,6 +102,52 @@ export function bordeIris(f: FotoOjo, k: 0 | 1): { u: number; v: number; r: numb
   return mejor;
 }
 
+const G = Math.PI / 180;
+/** lo más que se aparta la mirada de la cámara, y lo más que se aparta del frente de la cara, a los lados y arriba o abajo (grados) */
+const DESVIO = [12, 6], GIRO_OJO = [16, 9];
+/** lo que se acerca al frente de la cara: el busto se mira desde todas partes, no desde aquella cámara */
+const AL_FRENTE = 0.75;
+
+const hacia = (h: number, v: number): [number, number, number] => [Math.sin(h * G) * Math.cos(v * G), Math.sin(v * G), Math.cos(h * G) * Math.cos(v * G)];
+const enGrados = (d: ArrayLike<number>): [number, number] => {
+  const l = Math.hypot(d[0], d[1], d[2]) || 1;
+  return [Math.atan2(d[0], d[2]) / G, Math.asin(d[1] / l) / G];
+};
+/** se acerca a `tope` sin pasarse nunca */
+const frenar = (x: number, tope: number): number => tope * Math.tanh(x / tope);
+
+/** La rendija de los párpados de un ojo a la altura de `x` (o en su medio): sus comisuras, y dónde están el de arriba y el de abajo. */
+function rendija(b: Base, pos: ArrayLike<number>, k: 0 | 1, margen = 0, x?: number): { x: number; arriba: number; abajo: number } {
+  const l = 1 - k; // en las listas de párpados, el ojo izquierdo de la persona va el segundo
+  const punto = (i: number): number[] => [0, 1].map((q) => [0, 1, 2].reduce((a, w) => a + b.puntosB[i * 3 + w] * pos[b.puntosV[i * 3 + w] * 3 + q], 0));
+  const [fuera, dentro] = COMISURAS[l].map(punto);
+  const alto = (linea: number[][], x: number): number => {
+    for (let i = 0; i + 1 < linea.length; i++) {
+      const [x0, y0] = linea[i], [x1, y1] = linea[i + 1];
+      if ((x - x0) * (x - x1) <= 0 && x0 !== x1) return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+    }
+    return linea[linea.length >> 1][1];
+  };
+  // de lado, sin meterse en las comisuras
+  const [a, z] = [Math.min(fuera[0], dentro[0]), Math.max(fuera[0], dentro[0])], m = Math.min(margen, 0.35 * (z - a));
+  const xs = x === undefined ? (a + z) / 2 : Math.max(a + m, Math.min(z - m, x));
+  return { x: xs, arriba: alto([fuera, ...ARRIBA[l].map(punto), dentro], xs), abajo: alto([fuera, ...ABAJO[l].map(punto), dentro], xs) };
+}
+
+/**
+ * Deja la mirada donde el iris se ve: la pupila, dentro de la rendija de los párpados. En un ojo entornado un par de grados de más lo esconden entero y
+ * queda un ojo en blanco.
+ */
+export function aLaVista(b: Base, pos: ArrayLike<number>, k: 0 | 1, centro: ArrayLike<number>, radio: number, iris: number, mira: [number, number, number]): [number, number, number] {
+  const { x, arriba, abajo } = rendija(b, pos, k, 0.75 * iris, centro[0] + radio * mira[0]);
+  const hueco = Math.max(0, arriba - abajo);
+  // el párpado de arriba suele tapar un poco el iris y el de abajo lo roza
+  const y0 = abajo + Math.min(0.72 * iris, 0.5 * hueco), y1 = arriba - Math.min(0.42 * iris, 0.42 * hueco);
+  const y = Math.max(Math.min(y0, y1), Math.min(Math.max(y0, y1), centro[1] + radio * mira[1]));
+  const [p, q] = [(x - centro[0]) / radio, (y - centro[1]) / radio], s = Math.hypot(p, q), e = s > 0.6 ? 0.6 / s : 1;
+  return [p * e, q * e, Math.sqrt(1 - (p * e) ** 2 - (q * e) ** 2)];
+}
+
 /** Mide los dos ojos en la foto que mejor los ve (la más de frente). `pos`: la malla base ya moldeada, para apoyar los párpados en el globo. */
 export function medirOjos(b: Base, coefs: ArrayLike<number>, pos: ArrayLike<number>, f: FotoOjo): [OjoMedido, OjoMedido] {
   // los dos ojos tienen el iris igual de grande
@@ -109,11 +156,24 @@ export function medirOjos(b: Base, coefs: ArrayLike<number>, pos: ArrayLike<numb
     const o = centroOjo(b, k, coefs);
     return (bordes[k].r * proyectar(f.camara, o[0], o[1], o[2] + b.ojos[k].radio)[2]) / f.camara.f;
   });
-  const uno = (k: 0 | 1): OjoMedido => {
+  const iris = Math.max(0.0265, Math.min(0.0325, (radios[0] + radios[1]) / 2));
+  const medio = [0, 1, 2].map((q) => (b.ojos[0].centro[q] + b.ojos[1].centro[q]) / 2);
+  const camara = enGrados(dondeEsta(f.camara).map((x, q) => x - medio[q]));
+  const globos = ([0, 1] as const).map((k) => {
     const { radio } = b.ojos[k];
-    const iris = Math.max(0.0265, Math.min(0.0325, (radios[0] + radios[1]) / 2));
-    const centro = apoyar(b, pos, centroOjo(b, k, coefs), radio);
-    const { u, v } = bordes[k];
+    // en la cabeza media los párpados tampoco descansan justo en el globo: eso se descuenta (con el ojo cerrado no: asomaría por el párpado)
+    const { arriba, abajo } = rendija(b, pos, k), abierto = Math.max(0, Math.min(1, ((arriba - abajo) / iris - 0.2) / 0.4));
+    const media = b.ojos[k].centro, quieto = apoyar(b, b.media, media, radio);
+    const centro = apoyar(b, pos, centroOjo(b, k, coefs), radio).map((x, q) => x + abierto * (media[q] - quieto[q])) as [number, number, number];
+    // el iris, respecto a sus párpados: si la malla y la foto no casan del todo, se corren los dos y la mirada no cambia
+    let du = 0, dv = 0;
+    for (const i of PARPADOS[k]) {
+      const p = [0, 1, 2].map((q) => [0, 1, 2].reduce((a, w) => a + b.puntosB[i * 3 + w] * pos[b.puntosV[i * 3 + w] * 3 + q], 0));
+      const [u, v] = proyectar(f.camara, p[0], p[1], p[2]);
+      du += (f.uv[i * 2] - u) / PARPADOS[k].length;
+      dv += (f.uv[i * 2 + 1] - v) / PARPADOS[k].length;
+    }
+    const u = bordes[k].u - du, v = bordes[k].v - dv;
     // dónde corta el rayo de ese píxel al globo: ahí está el centro del iris
     const { R, t, f: F, u0, v0 } = f.camara;
     const d = [(u - u0) / F, (v - v0) / F, 1];
@@ -125,17 +185,23 @@ export function medirOjos(b: Base, coefs: ArrayLike<number>, pos: ArrayLike<numb
     const r2 = radio * radio * 0.92; // el plano del iris queda algo por dentro del globo
     const q2 = h * h - (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] - r2);
     const s = -h - Math.sqrt(Math.max(0, q2));
-    let mira = [0, 1, 2].map((q) => e[q] + s * D[q]);
-    const lm = Math.hypot(...mira) || 1;
-    mira = mira.map((x) => x / lm);
-    // nadie mira a 40° en una foto así: si sale eso, es un fallo de los puntos
-    const tope = Math.cos((32 * Math.PI) / 180);
-    if (mira[2] < tope) {
-      const a = Math.sqrt(1 - tope * tope) / (Math.hypot(mira[0], mira[1]) || 1);
-      mira = [mira[0] * a, mira[1] * a, tope];
+    return { centro, abierto, mira: enGrados([0, 1, 2].map((q) => e[q] + s * D[q])) };
+  });
+  // quien se hace una foto mira a la cámara, y los dos ojos miran a la vez: lo medido (un píxel son dos grados) solo lo matiza
+  const [h, v] = [0, 1].map((q) => {
+    const desvio = frenar((globos[0].mira[q] + globos[1].mira[q]) / 2 - camara[q], DESVIO[q]);
+    return frenar(AL_FRENTE * (camara[q] + desvio), GIRO_OJO[q]);
+  });
+  const uno = (k: 0 | 1): OjoMedido => {
+    const { radio } = b.ojos[k], { centro, abierto } = globos[k];
+    // si para asomarse tuviera que torcerse mucho, lo que no está en su sitio es el globo: se corre lo que falta
+    const m = aLaVista(b, pos, k, centro, radio, iris, hacia(h, v));
+    for (const q of [0, 1]) {
+      const tope = Math.sin(GIRO_OJO[q] * G), sobra = m[q] - Math.max(-tope, Math.min(tope, m[q]));
+      centro[q] += abierto * Math.max(-0.02, Math.min(0.02, radio * sobra));
     }
     const colores = coloresOjo(f, k, bordes[k], proyectar(f.camara, centro[0], centro[1], centro[2] + radio)[2], iris);
-    return { centro, radio, iris, mira: mira as [number, number, number], pupila: 0.34, luz: new Float32Array(0), ...colores };
+    return { centro, radio, iris, mira: abierto ? aLaVista(b, pos, k, centro, radio, iris, hacia(h, v)) : hacia(h, v), pupila: 0.34, luz: new Float32Array(0), ...colores };
   };
   return [uno(0), uno(1)];
 }
