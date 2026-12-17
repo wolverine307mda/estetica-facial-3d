@@ -16,8 +16,11 @@ const DER = A4.ancho - M;
 const ABAJO = A4.alto - 56; // donde empieza el pie
 const SUAVE = '#6b6b73';
 const LINEA = '#d9d6d0';
-const AVISO_PDF =
-  'Plan orientativo dibujado sobre un modelo 3D genérico: no es una fotografía del paciente. No sustituye la valoración clínica ni el consentimiento informado; las dosis, los volúmenes y la técnica los decide el profesional.';
+const avisoPdf = (conPaciente: boolean): string =>
+  (conPaciente
+    ? 'Plan orientativo dibujado sobre una cabeza 3D calculada a partir de fotos del paciente: es aproximada y no vale como fotografía clínica.'
+    : 'Plan orientativo dibujado sobre un modelo 3D genérico: no es una fotografía del paciente.') +
+  ' No sustituye la valoración clínica ni el consentimiento informado; las dosis, los volúmenes y la técnica los decide el profesional.';
 
 const fechaTexto = (f: string): string => {
   const [a, m, d] = f.split('-');
@@ -40,8 +43,15 @@ export function cantidadMarca(m: MarcaPlan): string {
   return m.espejo ? `${t} por lado` : t;
 }
 
-export function informe(plan: Plan, fotos: FotoPlan[], nombreZona: (id: ZonaId) => string): Uint8Array {
+/** `conPaciente`: las fotos son de la cabeza hecha con sus fotos, no de la de porcelana (cambia la advertencia del pie) */
+export function informe(
+  plan: Plan,
+  fotos: FotoPlan[],
+  nombreZona: (id: ZonaId) => string,
+  conPaciente = false,
+): Uint8Array {
   const pdf = new Pdf();
+  const aviso = avisoPdf(conPaciente);
   const d = plan.datos;
 
   // —— cabecera ——
@@ -66,7 +76,7 @@ export function informe(plan: Plan, fotos: FotoPlan[], nombreZona: (id: ZonaId) 
     (plan.marcas.length ? 24 + plan.marcas.reduce((n, m) => n + (m.nota ? 28 : 16), 0) : 0) +
     (d.notas.trim() ? 40 + partir(d.notas.trim(), 10, DER - M).length * 13.5 : 0) +
     24 +
-    partir(AVISO_PDF, 8.5, DER - M).length * 11.5 +
+    partir(aviso, 8.5, DER - M).length * 11.5 +
     34 +
     13;
   const cabe = ABAJO - y0 - resto;
@@ -174,7 +184,7 @@ export function informe(plan: Plan, fotos: FotoPlan[], nombreZona: (id: ZonaId) 
   y = pdf.parrafo(
     M,
     y,
-    AVISO_PDF,
+    aviso,
     DER - M,
     { tam: 8.5, color: SUAVE },
   );

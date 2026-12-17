@@ -8,7 +8,9 @@ El componente se puede llevar tal cual a cualquier aplicación Angular moderna (
 src/app/figuras/estetica/    → todo (menos los .spec.ts, si no quieres las pruebas)
 src/app/figuras/comun.ts     → preferencia de giro e iconos
 src/app/core/color-css.ts    → pasa variables CSS a #rrggbb para three.js
-public/figuras/cabeza-v1.bin → el modelo (y creditos.json)
+public/figuras/cabeza-v1.bin → la cabeza de porcelana (y creditos.json)
+public/figuras/busto-v1.bin  → la cabeza de la que parte la del paciente (6 MB)
+public/figuras/ejemplo/      → la cabeza de ejemplo (opcional)
 ```
 
 Si cambias la estructura de carpetas, corrige los dos `import` relativos de `estetica.ts` (`../../core/color-css` y `../comun`).
@@ -16,9 +18,17 @@ Si cambias la estructura de carpetas, corrige los dos `import` relativos de `est
 ## 2. Dependencias
 
 ```bash
-npm install three
+npm install three @mediapipe/tasks-vision
 npm install -D @types/three
 ```
+
+El motor de MediaPipe se sirve con tu aplicación. En `angular.json`, dentro de `assets`:
+
+```json
+{ "glob": "vision_wasm_internal.*", "input": "node_modules/@mediapipe/tasks-vision/wasm", "output": "mediapipe" }
+```
+
+Sus dos modelos se bajan de Google la primera vez. Para servirlos tú, descárgalos y cambia `MODELO` en `cara/detector.ts` y `MODELO_RECORTE` en `busto/mascara.ts`.
 
 ## 3. La ruta
 
@@ -58,8 +68,18 @@ app-estetica { --alto: calc(100dvh - 120px) !important; }
 
 - El modelo se pide en `figuras/cabeza-v1.bin`, una ruta **relativa** a `<base href>`. Si lo sirves en otra ruta, cambia la constante `MODELO` en `escena.ts`.
 - Es un glTF binario (`.glb`) con extensión `.bin`, porque hay servidores que no entregan `.glb` con el tipo correcto. Si el tuyo sí lo hace, puedes renombrarlo.
-- Va **sin comprimir** (2,2 MB): el descompresor Draco o Meshopt necesita WebAssembly, y algunas CSP no lo permiten. Si tu CSP admite `'wasm-unsafe-eval'`, puedes comprimirlo con `gltf-transform` y cargar el descompresor en `escena.ts`.
-- No se necesita nada más de la CSP: el PDF se genera sin librerías, sin `eval` y sin *workers*.
+- Va **sin comprimir** (2,2 MB), para no depender de un descompresor. Si quieres, comprímelo con `gltf-transform` y carga el descompresor en `escena.ts`.
+- El estudio y el PDF no necesitan nada especial de la CSP. La **cara del paciente**, sí:
+
+  | Directiva | Para qué |
+  |---|---|
+  | `script-src 'self' 'wasm-unsafe-eval'` | El motor de MediaPipe es WebAssembly |
+  | `worker-src 'self'` | La reconstrucción corre en su propio hilo (si no la pones, vale la de `script-src`) |
+  | `img-src 'self' blob: data:` | La piel terminada y las miniaturas |
+  | `media-src 'self' blob:` | Ver el vídeo que se sube |
+  | `connect-src 'self' https://storage.googleapis.com/mediapipe-models/` | Los modelos, si no los sirves tú. MediaPipe intenta además mandar estadísticas de uso a Google: con esta línea no puede |
+
+- La cámara pide HTTPS y, si mandas `Permissions-Policy`, `camera=(self)`.
 - Si actualizas el modelo y usas un *service worker*, cambia la versión en el nombre del archivo (`-v2`) para que no se quede el viejo en caché.
 
 ## 6. Lo que guarda en el navegador
@@ -69,7 +89,9 @@ app-estetica { --alto: calc(100dvh - 120px) !important; }
 | `estetica-facial-plan-v1` | El plan de tratamiento en curso, que incluye el nombre del paciente |
 | `estetica-facial-giro` | Si la cabeza gira sola |
 
-Si tu aplicación tiene usuarios, quizá quieras limpiar el plan al cerrar sesión, o guardarlo en tu servidor **con las medidas que exijan los datos de salud**. El formato del plan está en [03-plan-y-pdf.md](03-plan-y-pdf.md).
+La cabeza del paciente va a **IndexedDB** (base `estetica-facial`, almacén `busto`): solo la última, hasta que se borra desde el diálogo. No se guardan las fotos, pero es su cara.
+
+Si tu aplicación tiene usuarios, quizá quieras limpiar el plan y la cabeza al cerrar sesión, o guardarlo en tu servidor **con las medidas que exijan los datos de salud**. El formato del plan está en [03-plan-y-pdf.md](03-plan-y-pdf.md).
 
 ## 7. Textos y contenido clínico
 

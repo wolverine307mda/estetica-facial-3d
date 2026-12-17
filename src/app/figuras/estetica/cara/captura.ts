@@ -10,29 +10,26 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { loAproximado, type Busto } from '../busto/tipos';
 import { CASILLA_ARRIBA, CASILLAS, Coleccion } from './coleccion';
-import { nitidez, type Deteccion, type Detector } from './detector';
-import { LADO_ATLAS, type CaraPaciente, type Recorte } from './modelo';
-
-/** la cabeza de la escena: posiciones y triángulos */
-export interface MallaCabeza {
-  pos: Float32Array;
-  indices: ArrayLike<number>;
-}
+import { escalar, nitidez, PUNTOS_CARA, type Deteccion, type Detector } from './detector';
 
 type Paso = 'inicio' | 'preparando' | 'camara' | 'analizando' | 'error';
 
 /** lo que se espera a que la cámara dé imagen antes de volver a encenderla (o de rendirse) */
 const ESPERA_IMAGEN = 6000;
 const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-/** una cabeza inventada vista desde 9 ángulos (la de porcelana con las zonas pintadas, la nariz más grande y la mandíbula más ancha):
- *  para probar sin cámara ni fotos de nadie */
-const VISTAS_EJEMPLO = ['m55', 'm40', 'm25', 'm12', 'p00', 'p12', 'p25', 'p40', 'p55'].map((g) => `ejemplos/vistas-prueba/vista-prueba-${g}.jpg`);
+/** lo más que mide una imagen guardada, y el alto que se quiere para la cara: con más no sale más detalle y la memoria del móvil es poca */
+const LARGO_VIDEO = 2000;
+const LARGO_FOTO = 3200;
+const ALTO_CARA = 950;
+/** grados por segundo: girando más deprisa que esto, la imagen sale movida */
+const DEPRISA = 45;
+/** cuatro vistas de una cabeza escaneada de libre uso (creditos.json): para probar sin cámara ni fotos de nadie */
+const VISTAS_EJEMPLO = ['frente', 'izquierda', 'derecha', 'arriba'].map((v) => `figuras/ejemplo/${v}-v1.jpg`);
 
 // La captura de la cara del paciente: con la cámara (girando la cabeza despacio de un lado a otro; se van llenando las casillas del arco) o
-// subiendo fotos o un vídeo. Todo se procesa aquí, en el dispositivo. Al terminar se reconstruye la forma, se recortan los trozos de piel
-// en un atlas y se entrega la cara lista para ponerla sobre la cabeza.
+// subiendo fotos o un vídeo. De ahí salen unas pocas imágenes, las mejores de cada ángulo, y con ellas se hace su busto (busto/hacer.ts).
 @Component({
   selector: 'app-captura-cara',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,11 +37,9 @@ const VISTAS_EJEMPLO = ['m55', 'm40', 'm25', 'm12', 'p00', 'p12', 'p25', 'p40', 
   styleUrl: './captura.css',
 })
 export class CapturaCara {
-  /** si ya hay una cara puesta (para ofrecer quitarla) */
-  readonly hay = input(false);
-  /** la cabeza que se va a deformar, para ajustarla al contorno de las fotos */
-  readonly malla = input<() => MallaCabeza | null>(() => null);
-  readonly lista = output<CaraPaciente>();
+  /** la cara que hay puesta, si la hay (para decir cómo se hizo y ofrecer quitarla) */
+  readonly actual = input<Busto | null>(null);
+  readonly lista = output<Busto>();
   readonly quitar = output<void>();
 
   private readonly dialogo = viewChild.required<ElementRef<HTMLDialogElement>>('dialogo');
@@ -62,6 +57,13 @@ export class CapturaCara {
   protected readonly conDetector = signal(false);
   protected readonly mensaje = signal('');
   protected readonly progreso = signal(0);
+  protected readonly porciento = computed(() => Math.round(this.progreso() * 100));
+  /** lo que se sube son selfies guardados en espejo (con el texto al revés) */
+  protected readonly espejo = signal(false);
+  /** la cabeza gira demasiado deprisa */
+  protected readonly deprisa = signal(false);
+  /** las imágenes elegidas, en pequeño, mientras se hacen las cuentas */
+  protected readonly miniaturas = signal<string[]>([]);
   /** el arco de casillas en pantalla: con la cámara de delante la imagen va en espejo y el arco también */
   protected readonly arco = computed(() => {
     const l = this.llenas().map((lleno, k) => ({ lleno, k }));
@@ -77,9 +79,10 @@ export class CapturaCara {
   protected readonly indicacion = computed(() => {
     if (!this.conDetector()) return 'Preparando el detector de caras…';
     if (!this.hayCara()) return 'Pon la cara dentro del óvalo, con buena luz';
+    if (this.deprisa()) return 'Más despacio: así sale movida';
     const l = this.llenas();
     const c = (CASILLAS - 1) / 2;
-    if (!l[c]) return 'Mira de frente a la cámara';
+    if (!l[c]) return 'Mira de frente a la cámara, con los ojos abiertos';
     const quien = this.frontal() ? 'tu' : 'su';
     // giro positivo = la cara mira hacia la derecha de la imagen sin espejo = hacia la izquierda de la persona
     if (l.slice(c + 1, c + 4).some((x) => !x)) return `Gira despacio la cabeza hacia ${quien} izquierda`;
@@ -97,10 +100,13 @@ export class CapturaCara {
   /** cambia al encender o apagar la cámara: lo que quede a medias de un encendido anterior se da por anulado */
   private intento = 0;
   private vivo = true;
+  /** corta las cuentas si se cierra a medias */
+  private corte: AbortController | null = null;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.vivo = false;
+      this.corte?.abort();
       this.pararCamara();
       this.detector?.cerrar();
     });
@@ -112,12 +118,12 @@ export class CapturaCara {
   }
 
   protected cerrar(): void {
-    this.pararCamara();
-    this.dialogo().nativeElement.close();
+    this.dialogo().nativeElement.close(); // lo demás, en alCerrar
   }
 
-  /** al cerrarse por Escape o por el botón: que no se quede la cámara encendida */
+  /** al cerrarse por Escape o por el botón: que no se quede la cámara encendida ni haciendo cuentas para nada */
   protected alCerrar(): void {
+    this.corte?.abort();
     this.pararCamara();
     this.reiniciar();
   }
@@ -129,6 +135,8 @@ export class CapturaCara {
     this.paso.set('inicio');
     this.mensaje.set('');
     this.progreso.set(0);
+    this.miniaturas.set([]);
+    this.deprisa.set(false);
   }
 
   // —— con la cámara ——
@@ -139,6 +147,8 @@ export class CapturaCara {
     this.conDetector.set(false);
     this.paso.set('preparando');
     this.mensaje.set('Encendiendo la cámara…');
+    this.espejo.set(false); // la cámara da la imagen del derecho: en espejo solo se enseña
+    void import('../busto/hacer').then((m) => m.precargar());
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no deja usar la cámara (hace falta HTTPS).');
       // primero la imagen y después el detector: compilarlo ocupa la página y en el iPhone dejaba la cámara encendida y la pantalla en negro
@@ -166,7 +176,8 @@ export class CapturaCara {
     }
     const lado = { facingMode: this.frontal() ? 'user' : 'environment' };
     const flujo = await navigator.mediaDevices.getUserMedia({
-      video: otraVez ? lado : { ...lado, width: { ideal: 1280 }, height: { ideal: 720 } },
+      // 4:3: en vertical la cabeza entera, con el pelo y el cuello, llena más imagen
+      video: otraVez ? lado : { ...lado, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
       audio: false,
     });
     if (n !== this.intento) {
@@ -231,6 +242,8 @@ export class CapturaCara {
     let visto = -1;
     let fallos = 0;
     let completa = 0;
+    let ritmo = 0;
+    let cuando = 0;
     let d: Deteccion | null = null;
     const paso = (): void => {
       if (this.paso() !== 'camara') return;
@@ -240,13 +253,19 @@ export class CapturaCara {
       visto = v.currentTime;
       const W = v.videoWidth;
       const H = v.videoHeight;
-      if (capa.width !== W) capa.width = W;
-      if (capa.height !== H) capa.height = H;
+      // para verla y para buscar la cara basta una copia más pequeña; lo que se guarda sale del vídeo
+      const k = Math.min(1, 960 / Math.max(W, H));
+      const w = Math.round(W * k);
+      const h = Math.round(H * k);
+      if (capa.width !== w) capa.width = w;
+      if (capa.height !== h) capa.height = h;
       // la imagen se pinta también aquí: así se ve aunque el navegador no muestre el <video>
-      g.drawImage(v, 0, 0, W, H);
+      g.drawImage(v, 0, 0, w, h);
       if (!this.conDetector() || !this.detector) return;
+      const ahora = performance.now();
+      const antes = d;
       try {
-        d = this.detector.detectar(v, W, H, performance.now());
+        d = this.detector.detectar(capa, w, h, ahora);
         fallos = 0;
       } catch (e) {
         d = null;
@@ -257,19 +276,23 @@ export class CapturaCara {
       }
       this.hayCara.set(!!d);
       if (!d) return;
+      // lo deprisa que gira, suavizado para que un punto que tiembla no cuente
+      if (antes) ritmo += (Math.hypot(d.giro - antes.giro, d.cabeceo - antes.cabeceo) / Math.max(0.015, (ahora - cuando) / 1000) - ritmo) * 0.35;
+      cuando = ahora;
+      this.deprisa.set(ritmo > (this.deprisa() ? DEPRISA * 0.6 : DEPRISA));
       // unos cuantos puntos de la malla encima de la cara: se ve que la está siguiendo
       g.fillStyle = 'rgba(255, 255, 255, 0.75)';
-      const r = Math.max(1.5, W / 500);
-      for (let i = 0; i < 468; i += 3) g.fillRect(d.uv[i * 2] - r / 2, d.uv[i * 2 + 1] - r / 2, r, r);
-      const cara = d;
-      const k = this.coleccion.anadir(cara, v, () => nitidez(v, cara));
-      if (k === CASILLA_ARRIBA) this.arriba.set(true);
-      else if (k >= 0 && !this.llenas()[k]) this.llenas.set(this.coleccion.llenas());
+      const r = Math.max(1.5, w / 500);
+      for (let i = 0; i < PUNTOS_CARA; i += 3) g.fillRect(d.uv[i * 2] - r / 2, d.uv[i * 2 + 1] - r / 2, r, r);
+      const q = Math.min(1, LARGO_VIDEO / Math.max(W, H));
+      const casilla = this.coleccion.anadir(escalar(d, Math.round(W * q), Math.round(H * q)), v, nitidez(v, escalar(d, W, H)) / (1 + (ritmo / 30) ** 2));
+      if (casilla === CASILLA_ARRIBA) this.arriba.set(true);
+      else if (casilla >= 0 && !this.llenas()[casilla]) this.llenas.set(this.coleccion.llenas());
       // de −52° a 52° y la barbilla arriba (un rato, para quedarse con la mejor): suficiente
       const todo = this.arriba() && this.llenas().slice(1, CASILLAS - 1).every(Boolean);
       if (!todo) completa = 0;
       else if (!completa) completa = performance.now();
-      else if (performance.now() - completa > 700) void this.terminar();
+      else if (performance.now() - completa > 1200) void this.terminar();
     };
     cancelAnimationFrame(this.bucle);
     this.bucle = requestAnimationFrame(paso);
@@ -315,17 +338,19 @@ export class CapturaCara {
   protected async ejemplo(): Promise<void> {
     this.paso.set('analizando');
     this.mensaje.set('Descargando las vistas de ejemplo…');
+    this.espejo.set(false);
+    const n = ++this.intento;
     try {
       const lista = await Promise.all(
         VISTAS_EJEMPLO.map(async (url) => {
           const r = await fetch(url);
-          if (!r.ok) throw new Error('Las vistas de ejemplo no están en esta instalación.');
+          if (!r.ok) throw new Error('las vistas de ejemplo no están en esta instalación.');
           return new File([await r.blob()], url.split('/').pop()!, { type: 'image/jpeg' });
         }),
       );
-      await this.analizar(lista);
+      if (n === this.intento) await this.analizar(lista);
     } catch (e) {
-      this.fallo(e, 'No se pudo cargar el ejemplo');
+      if (n === this.intento) this.fallo(e, 'No se pudo cargar el ejemplo');
     }
   }
 
@@ -333,39 +358,56 @@ export class CapturaCara {
     if (!lista.length) return;
     this.paso.set('analizando');
     this.mensaje.set('Preparando el detector…');
+    const n = ++this.intento;
     try {
-      await this.prepararDetector('foto');
       this.coleccion = new Coleccion();
-      let hechas = 0;
-      for (const f of lista) {
-        if (!this.vivo) return;
+      for (const [i, f] of lista.entries()) {
         this.mensaje.set(`Buscando la cara en ${f.name}…`);
-        if (f.type.startsWith('video/')) await this.leerVideo(f, (p) => this.progreso.set((hechas + p) / lista.length));
+        const video = f.type.startsWith('video/');
+        await this.prepararDetector(video ? 'video' : 'foto');
+        if (n !== this.intento) return;
+        if (video) await this.leerVideo(f, n, (p) => this.progreso.set((i + p) / lista.length));
         else await this.leerFoto(f);
-        hechas++;
-        this.progreso.set(hechas / lista.length);
+        if (n !== this.intento) return;
+        this.progreso.set((i + 1) / lista.length);
       }
-      if (!this.coleccion.total) throw new Error('No se ha encontrado ninguna cara en lo que has subido.');
+      if (!this.coleccion.total) throw new Error('no se ha encontrado ninguna cara en lo que has subido.');
       await this.terminar();
     } catch (e) {
-      this.fallo(e, 'No se pudieron leer los archivos');
+      if (n === this.intento) this.fallo(e, 'No se pudieron leer los archivos');
     }
   }
 
   private async leerFoto(f: File): Promise<void> {
     const img = await createImageBitmap(f);
-    // las fotos grandes se reducen: con 1600 px sobra para la piel y va mucho más rápido
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * k);
-    c.height = Math.round(img.height * k);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    img.close();
-    const d = this.detector!.detectar(c, c.width, c.height);
-    if (d) this.coleccion.anadirFoto(d, c, nitidez(c, d));
+    const pinta = (k: number): HTMLCanvasElement => {
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      return c;
+    };
+    try {
+      const largo = Math.max(img.width, img.height);
+      const chica = pinta(Math.min(1, 1280 / largo));
+      const d = this.detector!.detectar(chica, chica.width, chica.height);
+      if (!d) return;
+      // la foto se guarda al tamaño en que la cara tiene el detalle justo, esté cerca o lejos
+      let y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < PUNTOS_CARA; i++) {
+        y0 = Math.min(y0, d.uv[i * 2 + 1]);
+        y1 = Math.max(y1, d.uv[i * 2 + 1]);
+      }
+      const buena = pinta(Math.min(1, LARGO_FOTO / largo, (ALTO_CARA * chica.height) / (y1 - y0) / img.height));
+      const cara = escalar(d, buena.width, buena.height);
+      this.coleccion.anadir(cara, buena, nitidez(buena, cara), true);
+      chica.width = buena.width = 0;
+    } finally {
+      img.close();
+    }
   }
 
-  private async leerVideo(f: File, avance: (p: number) => void): Promise<void> {
+  private async leerVideo(f: File, n: number, avance: (p: number) => void): Promise<void> {
     const url = URL.createObjectURL(f);
     const v = document.createElement('video');
     v.muted = true;
@@ -375,7 +417,7 @@ export class CapturaCara {
     try {
       // con los metadatos basta: iOS no carga la imagen (loadeddata) hasta que se reproduce o se salta a un punto
       await new Promise<void>((res, rej) => {
-        const no = (): void => rej(new Error(`El vídeo ${f.name} no se puede abrir en este navegador`));
+        const no = (): void => rej(new Error(`el vídeo ${f.name} no se puede abrir en este navegador`));
         v.onloadedmetadata = () => res();
         v.onerror = no;
         setTimeout(no, 20000);
@@ -383,54 +425,67 @@ export class CapturaCara {
       });
       await Promise.race([v.play().catch(() => undefined), pausa(1500)]);
       v.pause();
-      const c = document.createElement('canvas');
-      const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
-      c.width = Math.round(v.videoWidth * k);
-      c.height = Math.round(v.videoHeight * k);
-      const g = c.getContext('2d')!;
+      const chica = document.createElement('canvas');
+      const largo = Math.max(v.videoWidth, v.videoHeight);
+      const k = Math.min(1, 960 / largo);
+      const q = Math.min(1, LARGO_VIDEO / largo);
+      chica.width = Math.round(v.videoWidth * k);
+      chica.height = Math.round(v.videoHeight * k);
+      const g = chica.getContext('2d')!;
       const dur = Number.isFinite(v.duration) ? v.duration : 10;
-      const paso = Math.max(0.1, dur / 90);
-      for (let t = 0; t < dur && this.vivo; t += paso) {
+      const paso = Math.max(0.1, dur / 100);
+      for (let t = 0; t < dur && n === this.intento; t += paso) {
         const llega = new Promise<boolean>((r) => (v.onseeked = () => r(true)));
         v.currentTime = t;
         if (!(await Promise.race([llega, pausa(3000).then(() => false)]))) continue; // un punto que no carga no para lo demás
-        g.drawImage(v, 0, 0, c.width, c.height);
-        const d = this.detector!.detectar(c, c.width, c.height);
-        if (d) this.coleccion.anadir(d, c, () => nitidez(c, d));
+        g.drawImage(v, 0, 0, chica.width, chica.height);
+        const d = this.detector!.detectar(chica, chica.width, chica.height, t * 1000);
+        if (d) this.coleccion.anadir(escalar(d, Math.round(v.videoWidth * q), Math.round(v.videoHeight * q)), v, nitidez(v, escalar(d, v.videoWidth, v.videoHeight)));
         avance(t / dur);
-        this.llenas.set(this.coleccion.llenas());
       }
     } finally {
       URL.revokeObjectURL(url);
     }
   }
 
-  // —— el final: forma, atlas y listo ——
+  // —— el final: de las imágenes elegidas, el busto ——
 
   protected async terminar(): Promise<void> {
     if (this.paso() === 'camara') this.pararCamara();
     this.paso.set('analizando');
-    this.mensaje.set('Reconstruyendo la forma de la cara…');
-    this.progreso.set(1);
-    await new Promise((r) => setTimeout(r, 30));
+    this.progreso.set(0);
+    const corte = (this.corte = new AbortController());
+    let luz: { release(): Promise<void> } | null = null;
     try {
-      const [{ componer }, { ANCLAS_CABEZA }, { ajustarContorno }] = await Promise.all([import('./modelo'), import('./anclas-cabeza'), import('./aplicar')]);
-      const { capturas, imagenes } = this.coleccion.todas();
-      const fotos = imagenes.map((c) => c && c.getContext('2d')!.getImageData(0, 0, c.width, c.height));
-      const { cara, recortes, miradas } = componer(capturas, ANCLAS_CABEZA, fotos);
-      if (!cara.texturas.length) throw new Error('No ha quedado ninguna foto de la cara clara.');
-      const atlas = pintarAtlas(recortes, imagenes, cara.cols, cara.filas);
-      // lo que no dan los puntos (nariz, mandíbula, papada, cuello): el contorno de las fotos
-      const malla = this.malla()();
-      if (malla) {
-        this.mensaje.set('Ajustando la nariz, la barbilla y el cuello…');
-        await ajustarContorno(cara, miradas.map((mirada) => ({ mirada, foto: fotos[mirada.vista]! })), malla.pos, malla.indices);
-      }
-      this.lista.emit({ ...cara, atlas: atlas.toDataURL('image/jpeg', 0.86) });
+      if (!this.coleccion.conFrente()) throw new Error('hace falta una imagen de frente a la cámara, además de las de los lados.');
+      // el móvil apaga la pantalla a los 30 segundos y las cuentas se pararían
+      luz = await navigator.wakeLock?.request('screen').catch(() => null);
+      const tomas = this.coleccion.elegir();
+      this.miniaturas.set(tomas.map(({ lienzo }) => enPequeno(lienzo, this.espejo())));
+      this.detector?.cerrar(); // su memoria hace falta ahora para otra cosa
+      this.detector = null;
+      const { hacerBusto } = await import('../busto/hacer');
+      const b = await hacerBusto(tomas, {
+        espejo: this.espejo(),
+        senal: corte.signal,
+        avisa: (parte, que) => {
+          this.progreso.set(parte);
+          this.mensaje.set(que);
+        },
+      });
+      this.lista.emit(b);
       this.cerrar();
     } catch (e) {
-      this.fallo(e, 'No se pudo reconstruir la cara');
+      if (!corte.signal.aborted) this.fallo(e, 'No se pudo hacer la cara');
+    } finally {
+      void luz?.release().catch(() => undefined);
     }
+  }
+
+  protected readonly loAproximado = loAproximado;
+
+  protected fecha(iso: string): string {
+    return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
   }
 
   protected quitarCara(): void {
@@ -472,18 +527,13 @@ export class CapturaCara {
   }
 }
 
-/** el atlas: cada recorte de cara en su casilla de LADO_ATLAS px */
-function pintarAtlas(recortes: Recorte[], imagenes: (HTMLCanvasElement | null)[], cols: number, filas: number): HTMLCanvasElement {
+/** una miniatura cuadrada del centro de la imagen, para enseñar con cuáles se está trabajando */
+function enPequeno(img: HTMLCanvasElement, espejo: boolean): string {
   const c = document.createElement('canvas');
-  c.width = cols * LADO_ATLAS;
-  c.height = filas * LADO_ATLAS;
+  c.width = c.height = 144;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#c8b4a4'; // lo que caiga fuera de la foto: un tono de piel neutro (queda fuera del contorno de todos modos)
-  g.fillRect(0, 0, c.width, c.height);
-  for (const r of recortes) {
-    const img = imagenes[r.vista];
-    if (!img) continue;
-    g.drawImage(img, r.x, r.y, r.lado, r.lado, r.col * LADO_ATLAS, r.fila * LADO_ATLAS, LADO_ATLAS, LADO_ATLAS);
-  }
-  return c;
+  if (espejo) g.setTransform(-1, 0, 0, 1, c.width, 0);
+  const lado = Math.min(img.width, img.height);
+  g.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 3, lado, lado, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8);
 }

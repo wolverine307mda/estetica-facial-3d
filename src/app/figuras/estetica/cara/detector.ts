@@ -1,14 +1,16 @@
 import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision';
-import { PUNTOS_CARA } from './reconstruir';
 
 // Los puntos de la cara con MediaPipe Face Landmarker: corre en el navegador (WebAssembly + WebGL); las imágenes no salen del dispositivo.
 // El motor (.wasm) se sirve con la app (angular.json lo copia de node_modules a mediapipe/) y el modelo se baja de Google la primera vez.
 export const MODELO_PUNTOS =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
+/** los puntos de la cara; detrás vienen los 10 de los iris */
+export const PUNTOS_CARA = 468;
+
 /** lo que se ve de una cara en una imagen */
 export interface Deteccion {
-  /** 468 puntos en píxeles (x, y seguidos) */
+  /** los puntos en píxeles (x, y seguidos): 468 de la cara y, detrás, 10 de los iris */
   uv: Float32Array;
   /** su profundidad estimada en píxeles (negativa = más cerca) */
   z: Float32Array;
@@ -59,9 +61,9 @@ export async function crearDetector(modo: 'foto' | 'video', soloProcesador = fal
 function convertir(r: FaceLandmarkerResult, ancho: number, alto: number): Deteccion | null {
   const p = r.faceLandmarks[0];
   if (!p || p.length < PUNTOS_CARA) return null;
-  const uv = new Float32Array(PUNTOS_CARA * 2);
-  const z = new Float32Array(PUNTOS_CARA);
-  for (let i = 0; i < PUNTOS_CARA; i++) {
+  const uv = new Float32Array(p.length * 2);
+  const z = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i++) {
     uv[i * 2] = p[i].x * ancho;
     uv[i * 2 + 1] = p[i].y * alto;
     z[i] = p[i].z * ancho;
@@ -73,21 +75,35 @@ function convertir(r: FaceLandmarkerResult, ancho: number, alto: number): Detecc
   return { uv, z, ancho, alto, giro, cabeceo };
 }
 
-/** Cuánto detalle hay en la cara (varianza del laplaciano sobre un recorte pequeño en grises), de 0 a 1 aprox.: las fotos movidas, abajo. */
+/** La misma cara en la misma imagen a otro tamaño. */
+export function escalar(d: Deteccion, ancho: number, alto: number): Deteccion {
+  const k = ancho / d.ancho;
+  return { ...d, ancho, alto, uv: d.uv.map((x) => x * k), z: d.z.map((x) => x * k) };
+}
+
+/** Cuánto están abiertos los ojos (alto entre ancho, medidos en 3D para que girar la cara no cuente), el que más. */
+export function apertura(d: Deteccion): number {
+  const largo = (a: number, b: number): number => Math.hypot(d.uv[a * 2] - d.uv[b * 2], d.uv[a * 2 + 1] - d.uv[b * 2 + 1], d.z[a] - d.z[b]);
+  return Math.max(largo(159, 145) / largo(33, 133), largo(386, 374) / largo(263, 362));
+}
+
+/** Cuánto detalle hay en los ojos y la nariz (varianza del laplaciano en grises), de 0 a 1 aprox.: las fotos movidas o desenfocadas, abajo. */
 export function nitidez(img: CanvasImageSource, d: Deteccion): number {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < PUNTOS_CARA; i++) {
+  // las comisuras de los ojos, las cejas y la punta de la nariz
+  for (const i of [33, 133, 362, 263, 105, 334, 4]) {
     x0 = Math.min(x0, d.uv[i * 2]);
     x1 = Math.max(x1, d.uv[i * 2]);
     y0 = Math.min(y0, d.uv[i * 2 + 1]);
     y1 = Math.max(y1, d.uv[i * 2 + 1]);
   }
-  const L = 96;
-  const c = document.createElement('canvas');
-  c.width = c.height = L;
-  const g = c.getContext('2d', { willReadFrequently: true });
-  if (!g || x1 <= x0) return 0;
-  g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, L, L);
+  const L = 224;
+  lienzoNitidez ??= document.createElement('canvas');
+  lienzoNitidez.width = lienzoNitidez.height = L;
+  const g = lienzoNitidez.getContext('2d', { willReadFrequently: true });
+  const lado = Math.max(x1 - x0, y1 - y0);
+  if (!g || !(lado > 4)) return 0;
+  g.drawImage(img, (x0 + x1 - lado) / 2, (y0 + y1 - lado) / 2, lado, lado, 0, 0, L, L);
   const px = g.getImageData(0, 0, L, L).data;
   const gris = new Float32Array(L * L);
   for (let i = 0; i < L * L; i++) gris[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) / 255;
@@ -101,5 +117,6 @@ export function nitidez(img: CanvasImageSource, d: Deteccion): number {
       n++;
     }
   const varianza = s2 / n - (s / n) ** 2;
-  return Math.min(1, Math.sqrt(varianza) * 8);
+  return Math.min(1, Math.sqrt(varianza) * 12);
 }
+let lienzoNitidez: HTMLCanvasElement | null = null;

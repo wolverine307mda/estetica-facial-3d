@@ -14,8 +14,10 @@ Hecha con **Angular** y **three.js**. No usa servidor: todo se calcula y se guar
 - **Modo «Tratamientos»:** pinta sobre la cara todas las zonas donde se usa cada técnica.
 - **Modo «Proporciones»:** tercios y quintos faciales medidos en el propio modelo.
 - **Modo «Plan»:** es la hoja de consulta que se dibuja a boli, pero en 3D. Se marcan pinchazos, líneas (retroinyección, hilos, vectores) y zonas enteras, cada uno con su producto y su dosis. Hay espejo al otro lado y deshacer. Se suman los totales y los **viales o jeringas** que hacen falta, y se descarga un **PDF** con la cara de frente y de los dos lados, las marcas numeradas, el detalle y sitio para firmar.
-- **Cara del paciente:** con un vídeo girando la cabeza, varias fotos o una sola, la cabeza toma la **forma y la piel del paciente** (MediaPipe en el navegador; las imágenes no salen del dispositivo). Las zonas, el plan y el PDF siguen funcionando sobre su cara. Se puede probar con una cabeza de ejemplo.
+- **Cara del paciente:** con un vídeo girando la cabeza, varias fotos o una sola, se hace **la cabeza entera del paciente**: cara, pelo, barba, ojos, orejas y cuello. Las zonas, el plan y el PDF funcionan sobre ella. Todo se calcula en el navegador, sin enviar las imágenes. Se puede probar con una cabeza de ejemplo.
 - **Tres luces:** estudio, rasante (marca el relieve) y clínica. También hay recorrido guiado, mapa de fronteras, foto de la vista, modo día y noche, uso con teclado y respeto a «reducir movimiento».
+
+![La cabeza de ejemplo hecha con cuatro vistas, en tres cuartos y de perfil](docs/capturas/cara-del-paciente.jpg)
 
 | Zonas | Tratamientos | Proporciones |
 |---|---|---|
@@ -51,7 +53,8 @@ Con `npm run build:pages`, la versión compilada funciona desde cualquier carpet
 | `zonas-catalogo.ts` · `busqueda.ts` | El contenido clínico y la búsqueda por lo que preocupa |
 | `plan.ts` · `plan-estado.ts` · `plan-panel.ts` | El plan de tratamiento: productos, marcas, totales, viales, deshacer y guardado |
 | `informe.ts` · `pdf.ts` | El PDF: maquetación del informe y un escritor de PDF propio, sin librerías |
-| `cara/` | La cara del paciente: detección con MediaPipe, reconstrucción desde varias vistas, deformación de la malla, atlas de piel y el diálogo de captura |
+| `cara/` | El diálogo de captura: la cámara, los vídeos y las fotos, y qué imágenes se eligen |
+| `busto/` | La cabeza del paciente: encajar un modelo de cabezas reales en las fotos, moldearlo, sacar la piel y poner ojos y pelo |
 
 Más detalle en [`docs/`](docs/):
 
@@ -60,15 +63,16 @@ Más detalle en [`docs/`](docs/):
 3. [Plan de tratamiento y PDF](docs/03-plan-y-pdf.md): el formato del plan, cómo se cuentan los viales y cómo se escribe el PDF.
 4. [Integrarlo en tu aplicación](docs/04-integrar-en-tu-app.md): qué copiar, qué variables CSS definir y qué cambiar.
 5. [El modelo 3D](docs/05-modelo-3d.md): de dónde sale, cómo se preparó y cómo usar otro.
-6. [La cara del paciente](docs/06-cara-del-paciente.md): cómo se captura, cómo se reconstruye y deforma la cabeza, y qué precisión esperar.
+6. [La cabeza del paciente](docs/06-cara-del-paciente.md): cómo se captura, cómo se hace, qué precisión esperar y cómo añadir un servidor que mida el relieve.
 
 ## Aviso
 
-Es **información orientativa** y un **plan dibujado sobre un modelo genérico**: no es una fotografía del paciente ni sustituye la valoración de un profesional sanitario ni el consentimiento informado. Las dosis de partida del plan son ejemplos editables; quien lo use debe revisarlas. La «cara del paciente» es una cabeza genérica deformada para parecerse a la suya, no una medida clínica; usarla con la imagen de alguien requiere su consentimiento, y las imágenes se quedan en ese navegador. El catálogo usa nombres genéricos, sin marcas ni precios.
+Es **información orientativa** y un **plan dibujado sobre un modelo 3D**: no sustituye la valoración de un profesional sanitario ni el consentimiento informado. Las dosis de partida del plan son ejemplos editables; quien lo use debe revisarlas. La «cara del paciente» es una reconstrucción aproximada, no una medida clínica; usarla con la imagen de alguien requiere su consentimiento, y las imágenes se quedan en ese navegador. El catálogo usa nombres genéricos, sin marcas ni precios.
 
 ## Licencias
 
-- **Detector de caras:** [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0). El modelo `face_landmarker.task` se descarga de Google la primera vez que se usa la cara del paciente; ver [CREDITOS.md](CREDITOS.md).
-
 - **Código:** MIT, ver [LICENSE](LICENSE).
-- **Modelo 3D:** «Female Head Sculpt», de [Aconear](https://sketchfab.com/Aconear), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Está simplificado y reorientado; los detalles están en [CREDITOS.md](CREDITOS.md). Si lo reutilizas, mantén la atribución.
+- **Cabeza de porcelana:** «Female Head Sculpt», de [Aconear](https://sketchfab.com/Aconear), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Está simplificado y reorientado; los detalles están en [CREDITOS.md](CREDITOS.md). Si lo reutilizas, mantén la atribución.
+- **Cabeza base del paciente:** [GNM Head](https://huggingface.co/google/gnm-v3), de Google (Apache 2.0).
+- **Cabeza de ejemplo:** «Infinite, 3D Head Scan», de Lee Perry-Smith ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)).
+- **Detector de caras y recorte:** [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0). Sus modelos se descargan de Google la primera vez que se usa la cara del paciente.

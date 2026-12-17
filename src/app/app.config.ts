@@ -10,8 +10,6 @@ export const appConfig: ApplicationConfig = {
     provideRouter(
       [
         { path: '', component: Estetica },
-        // herramienta para regenerar las anclas de la cabeza (docs/05-modelo-3d.md)
-        { path: 'anclar', loadComponent: () => import('./anclar-pagina').then((m) => m.AnclarPagina) },
         { path: '**', redirectTo: '' },
       ],
       withHashLocation(),

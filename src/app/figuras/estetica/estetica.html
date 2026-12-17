@@ -132,7 +132,7 @@
     }
 
     @if (poniendoCara() || avisoCara()) {
-      <p class="aviso-cara" role="status">{{ avisoCara() || 'Poniendo la cara del paciente…' }}</p>
+      <p class="aviso-cara" [class.aviso-cara--alto]="enPlan() || modo() === 'proporciones'" role="status">{{ avisoCara() || 'Poniendo la cara del paciente…' }}</p>
     }
 
     <div class="herramientas" role="toolbar" aria-label="Vista">
@@ -235,6 +235,20 @@
             </svg>
           </button>
         }
+        @if (conPaciente()) {
+          <button
+            type="button"
+            class="icono"
+            [attr.aria-pressed]="arcilla()"
+            (click)="arcilla.set(!arcilla())"
+            [title]="arcilla() ? 'Ver la piel' : 'Ver solo la forma, en arcilla'"
+            aria-label="Ver solo la forma, en arcilla"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />
+            </svg>
+          </button>
+        }
         <button
           type="button"
           class="icono"
@@ -268,7 +282,7 @@
       <div class="leyenda">
         <strong>Tercios faciales</strong>
         <div class="barras">
-          @for (p of tercios; track $index) {
+          @for (p of tercios(); track $index) {
             <span [style.flex]="p"
               ><b>{{ p }}%</b>{{ ['Superior', 'Medio', 'Inferior'][$index] }}</span
             >
@@ -279,7 +293,7 @@
           ojo.</small
         >
       </div>
-    } @else if (!zona() && estado() === 'listo') {
+    } @else if (!zona() && estado() === 'listo' && !poniendoCara() && !avisoCara()) {
       <p class="pista">Arrastra para girar · acerca con la rueda o pellizcando · toca una zona</p>
     }
     @if (recorrido()) {
@@ -483,15 +497,15 @@
         <dl class="datos datos--tres">
           <div>
             <dt>Superior</dt>
-            <dd>{{ tercios[0] }}%</dd>
+            <dd>{{ tercios()[0] }}%</dd>
           </div>
           <div>
             <dt>Medio</dt>
-            <dd>{{ tercios[1] }}%</dd>
+            <dd>{{ tercios()[1] }}%</dd>
           </div>
           <div>
             <dt>Inferior</dt>
-            <dd>{{ tercios[2] }}%</dd>
+            <dd>{{ tercios()[2] }}%</dd>
           </div>
         </dl>
       </section>
@@ -577,10 +591,18 @@
         <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
           >CC BY 4.0</a
         >
-        (simplificado y reorientado).
+        (simplificado y reorientado). La cabeza del paciente parte de
+        <a href="https://huggingface.co/google/gnm-v3" target="_blank" rel="noopener">GNM Head</a>, de Google
+        (Apache 2.0); la de ejemplo es un escaneo de
+        <a href="https://www.triplegangers.com" target="_blank" rel="noopener">Lee Perry-Smith</a> (<a
+          href="https://creativecommons.org/licenses/by/3.0/"
+          target="_blank"
+          rel="noopener"
+          >CC BY 3.0</a
+        >). <a href="figuras/creditos.json" target="_blank" rel="noopener">Todos los créditos</a>.
       </p>
     </footer>
   </article>
 </div>
 
-<app-captura-cara [hay]="!!caraPaciente()" [malla]="malla" (lista)="caraLista($event)" (quitar)="quitarCara()" />
+<app-captura-cara [actual]="caraPaciente()" (lista)="caraLista($event)" (quitar)="quitarCara()" />

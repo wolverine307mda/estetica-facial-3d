@@ -5,6 +5,30 @@
     "autor": "Aconear",
     "licencia": "CC BY 4.0",
     "pagina": "https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec",
-    "nota": "glTF original de Sketchfab (45 mallas sin soldar, 1,36 millones de triángulos). Cambios: fuera la esfera y los dos planos extra de la escena (globos y pestañas sueltos); las 45 mallas unidas y soldadas en una sola; transformaciones horneadas y reorientada (Y arriba, la cara hacia +Z, el plano de simetría en X = 0, 2 unidades de alto y el origen en el centro de la caja); hecha simétrica (se corta por el plano medio, se simplifica la mitad sin tocar el corte y se refleja); simplificada a 125.000 triángulos con meshoptimizer y normales suaves recalculadas; material blanco liso. Sin compresión (la política de seguridad de la app no deja usar el descompresor, que es WebAssembly) y con extensión .bin porque el servidor no entrega .glb."
+    "nota": "glTF original de Sketchfab (45 mallas sin soldar, 1,36 millones de triángulos). Cambios: fuera la esfera y los dos planos extra de la escena (globos y pestañas sueltos); las 45 mallas unidas y soldadas en una sola; transformaciones horneadas y reorientada (Y arriba, la cara hacia +Z, el plano de simetría en X = 0, 2 unidades de alto y el origen en el centro de la caja); hecha simétrica (se corta por el plano medio, se simplifica la mitad sin tocar el corte y se refleja); simplificada a 125.000 triángulos con meshoptimizer y normales suaves recalculadas; material blanco liso. Sin compresión y con extensión .bin porque hay servidores que no entregan .glb."
+  },
+  {
+    "archivo": "busto-v1.bin",
+    "titulo": "GNM Head 3.0",
+    "autor": "Google",
+    "licencia": "Apache 2.0",
+    "pagina": "https://huggingface.co/google/gnm-v3",
+    "nota": "La cabeza de la que parte la del paciente. Cambios: solo la piel (sin dientes, lengua ni globos de los ojos); 100 modos de identidad y los gestos de ojos y boca, pasados a enteros; colocada en el marco de «Female Head Sculpt» y con el punto de aquella que corresponde a cada vértice; los 468 puntos de MediaPipe situados con la tabla head_dense_468.txt, de pundirmr. Se rehace con herramientas/hacer-busto.ts."
+  },
+  {
+    "archivo": "face_landmarker.task y selfie_multiclass_256x256.tflite (se descargan de Google)",
+    "titulo": "MediaPipe Face Landmarker y Selfie Multiclass (256×256)",
+    "autor": "Google",
+    "licencia": "Apache 2.0",
+    "pagina": "https://ai.google.dev/edge/mediapipe/solutions/guide",
+    "nota": "Los puntos de la cara y qué es pelo, piel, ropa o fondo. No están en este repositorio: los baja el navegador la primera vez que se usa la cara del paciente."
+  },
+  {
+    "archivo": "ejemplo/*.jpg",
+    "titulo": "Infinite, 3D Head Scan",
+    "autor": "Lee Perry-Smith",
+    "licencia": "CC BY 3.0",
+    "pagina": "https://www.triplegangers.com",
+    "nota": "«Infinite, 3D Head Scan by Lee Perry-Smith is licensed under a Creative Commons Attribution 3.0 Unported License. Based on a work at www.triplegangers.com.» Cambios: cuatro vistas del escaneo con la luz y el fondo puestos por nosotros."
   }
 ]

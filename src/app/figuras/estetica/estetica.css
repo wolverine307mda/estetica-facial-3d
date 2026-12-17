@@ -1016,6 +1016,10 @@ canvas:focus-visible {
     width: 36px;
     height: 36px;
   }
+  /* con la cara del paciente son ocho: más juntos, que no pisen la pista de abajo */
+  .herramientas .botones {
+    gap: 5px;
+  }
   .luces button {
     padding: 0 10px;
     min-height: 30px;
@@ -1085,11 +1089,11 @@ canvas:focus-visible {
   flex-shrink: 0;
 }
 
-/* el aviso mientras se pone la cara del paciente (tarda un segundo) o si algo falla */
+/* el aviso mientras se pone la cara del paciente (tarda un segundo) o si algo falla: ocupa el sitio de la pista, que arriba tapaba los mandos */
 .aviso-cara {
   position: absolute;
   left: 50%;
-  top: 14px;
+  bottom: 16px;
   translate: -50% 0;
   z-index: 3;
   margin: 0;
@@ -1100,6 +1104,13 @@ canvas:focus-visible {
   font-size: var(--step-small);
   pointer-events: none;
   width: max-content;
-  max-width: calc(100% - 24px);
+  /* sin llegar a la columna de botones de la derecha */
+  max-width: calc(100% - 130px);
   text-align: center;
+  text-wrap: balance;
+}
+/* en «Plan» y «Proporciones» lo de abajo está ocupado */
+.aviso-cara--alto {
+  bottom: auto;
+  top: 62px;
 }

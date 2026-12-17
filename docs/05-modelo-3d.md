@@ -1,5 +1,7 @@
 # 5 · El modelo 3D
 
+> Aquí se habla de la cabeza de **porcelana**. La del paciente parte de otro modelo: está en [06-cara-del-paciente.md](06-cara-del-paciente.md).
+
 `public/figuras/cabeza-v1.bin` es la escultura **«Female Head Sculpt»** de **Aconear**
 ([Sketchfab](https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec)), con licencia
 **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**. Es una escultura blanca y calva, no la cara de una persona real.
@@ -27,4 +29,4 @@ La atribución aparece también dentro de la aplicación (al pie del panel) y en
 4. **Simplifícalo** a unos 100 000–150 000 triángulos (`gltf-transform simplify`) y guarda en `.glb` sin compresión.
 5. **Vuelve a medir los puntos de referencia** de `zonas-malla.ts` (`PUNTOS`, líneas del pelo, esqueletos, `ANCLA`, `ENFOQUE`, `TERCIOS`, `QUINTOS`) sobre la nueva malla y ajusta `zonas-malla.spec.ts`.
 6. Cambia `MODELO` en `escena.ts` (con una versión nueva en el nombre) y añade su atribución.
-7. **Vuelve a medir los puntos de MediaPipe** sobre la cabeza nueva para la cara del paciente: `#/anclar` → «Generar», y sustituye `cara/anclas-cabeza.ts` (ver [docs/06-cara-del-paciente.md](06-cara-del-paciente.md#volver-a-medir-la-cabeza-genérica)).
+7. **Vuelve a casar la cabeza del paciente** con la nueva: mide dónde caen en ella los puntos de MediaPipe (`herramientas/anclas-cabeza.ts`) y rehaz `busto-v1.bin` ([docs/06-cara-del-paciente.md](06-cara-del-paciente.md#rehacer-la-cabeza-base)).

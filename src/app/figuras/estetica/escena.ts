@@ -1,12 +1,14 @@
 import type * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ANCLA, ENFOQUE, QUINTOS, TERCIOS, zonaDe } from './zonas-malla';
+import { ANCLA, ENFOQUE, QUINTOS, TERCIOS } from './zonas-malla';
 import { ZONAS_IDS, type ZonaId } from './zonas-ids';
-import { biseccion, campo, contorno as contornoDe, fronteras } from './fronteras';
+import { campo } from './fronteras';
 import type { FotoPlan } from './informe';
 import { PRODUCTO, type Herramienta, type MarcaPlan } from './plan';
-import type { CaraPaciente } from './cara/modelo';
-import type { FormaCara } from './cara/aplicar';
+import { hacerSuperficie, zonaEn, type P3, type Superficie } from './busto/superficie';
+import type { Busto } from './busto/tipos';
+import { tenir } from './busto/tinte';
+import type { VistaBusto } from './busto/vista';
 
 type Tres = typeof import('three');
 
@@ -37,10 +39,12 @@ export interface EscenaCara {
   plan(marcas: MarcaPlan[], visible: boolean): void;
   /** la cara de frente y de los dos lados con las marcas numeradas, en JPEG cuadrado, para el PDF */
   fotos(numeros: Map<string, number>, fondo: string): Promise<FotoPlan[]>;
-  /** pone la cara del paciente (forma y piel) sobre la cabeza, o la quita con null */
-  cara(c: CaraPaciente | null): Promise<void>;
-  /** la cabeza de siempre: posiciones y triángulos */
-  malla(): { pos: Float32Array; indices: ArrayLike<number> };
+  /** cambia la porcelana por el busto del paciente, o la devuelve con null */
+  busto(b: Busto | null): Promise<void>;
+  /** el busto, en arcilla (sin la piel de las fotos): para mirar solo la forma */
+  arcilla(si: boolean): void;
+  /** la altura de las cuatro líneas de los tercios en la cara que se ve (nacimiento del pelo, glabela, subnasale y mentón) */
+  tercios(): number[];
   liberar(): void;
 }
 
@@ -68,6 +72,7 @@ const FRENTE: typeof VISTA = { mira: [0, 0.22, 0], desde: [0, 0.26, 4.3] };
 // La cabeza de «Estética facial»: escultura blanca tipo porcelana, sin texturas. Cada vértice sabe a qué zona pertenece (se calcula al cargar
 // con zonaDe) y el material, con un añadido al sombreador, tiñe la zona elegida, la que hay bajo el puntero y las que pesan en una búsqueda;
 // los vértices que separan dos zonas dibujan las líneas del mapa. El puntero y la cámara son de OrbitControls; tocar sin arrastrar elige zona.
+// Con la cara de un paciente, en su sitio se pone su busto (busto/vista.ts), que se toca, se tiñe y se marca igual.
 export async function montarCara(
   T: Tres,
   Orbita: typeof OrbitControls,
@@ -105,6 +110,7 @@ export async function montarCara(
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
   renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.shadowMap.enabled = true; // solo da sombra la luz clave, y solo con la cara del paciente
 
   let geo: THREE.BufferGeometry;
   let Entorno: typeof import('three/examples/jsm/environments/RoomEnvironment.js').RoomEnvironment;
@@ -140,75 +146,21 @@ export async function montarCara(
     posArr.set([pos.getX(i), pos.getY(i), pos.getZ(i)], i * 3);
     norArr.set([nor.getX(i), nor.getY(i), nor.getZ(i)], i * 3);
   }
-  const zonaEn = (x: number, y: number, z: number, nx: number, ny: number, nz: number): number => {
-    const id = zonaDe(x, y, z, nx, ny, nz);
-    return id ? indice.get(id)! : -1;
-  };
-  const zonas = new Float32Array(nv);
-  for (let i = 0; i < nv; i++) zonas[i] = zonaEn(posArr[i * 3], posArr[i * 3 + 1], posArr[i * 3 + 2], norArr[i * 3], norArr[i * 3 + 1], norArr[i * 3 + 2]);
   const indices: ArrayLike<number> = geo.index
     ? geo.index.array
     : Uint32Array.from({ length: nv }, (_, i) => i);
   await new Promise((r) => setTimeout(r)); // deja respirar a la página entre lo que cuesta
-  const front = fronteras(indices, zonas, nv, (a, b) =>
-    biseccion((t) => {
-      const q = (k: number): number => posArr[a * 3 + k] + (posArr[b * 3 + k] - posArr[a * 3 + k]) * t;
-      const m = (k: number): number => norArr[a * 3 + k] + (norArr[b * 3 + k] - norArr[a * 3 + k]) * t;
-      return zonaEn(q(0), q(1), q(2), m(0), m(1), m(2)) === zonas[a];
-    }, 10),
-  );
-  const SEPARA = 0.0025; // las líneas, un pelo por fuera de la piel para que no parpadeen
-  // lo que se ve: la cabeza de siempre o, con la cara del paciente, la deformada (las zonas y las fronteras son las mismas: cada vértice
-  // sigue siendo el mismo, solo que movido)
-  let posVis: Float32Array = posArr;
-  let norVis: Float32Array = norArr;
-  let forma: FormaCara | null = null;
-  const linea = (dentro: (e: number) => boolean): Float32Array =>
-    contornoDe(front, indices, zonas, dentro, posVis, norVis, SEPARA);
-  /** un punto (y su normal) de la cabeza de siempre, donde se ve ahora */
-  const verP = (x: number, y: number, z: number): [number, number, number] => (forma ? forma.deformar(x, y, z) : [x, y, z]);
-  const verN = (p: [number, number, number], n: [number, number, number]): [number, number, number] => {
-    if (!forma) return n;
-    const a = forma.deformar(...p);
-    const b = forma.deformar(p[0] + n[0] * 0.01, p[1] + n[1] * 0.01, p[2] + n[2] * 0.01);
-    const d: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const l = Math.hypot(...d) || 1;
-    return [d[0] / l, d[1] / l, d[2] / l];
-  };
+  const porcelana = hacerSuperficie(T, geo, indices, posArr, norArr);
+  // la piel que se ve y se toca: la porcelana o el busto del paciente (superficie.ts: las zonas y las marcas valen para las dos)
+  let S: Superficie = porcelana;
+  const linea = (dentro: (e: number) => boolean): Float32Array => S.linea(dentro);
+  const verP = (x: number, y: number, z: number): P3 => S.verP([x, y, z]);
+  const verN = (p: P3, n: P3): P3 => S.verN(p, n);
 
   // lo que tiñe la GPU: dentro/fuera de la zona elegida, de la que está bajo el ratón y del grupo de la búsqueda (con su peso)
-  const aSel = new T.BufferAttribute(new Float32Array(nv).fill(-1), 1);
-  const aHover = new T.BufferAttribute(new Float32Array(nv).fill(-1), 1);
-  const aPeso = new T.BufferAttribute(new Float32Array(nv).fill(-1), 1);
-  const aFuerza = new T.BufferAttribute(new Float32Array(nv), 1);
-  for (const a of [aSel, aHover, aPeso, aFuerza]) a.setUsage(T.DynamicDrawUsage);
-  geo.setAttribute('aSel', aSel);
-  geo.setAttribute('aHover', aHover);
-  geo.setAttribute('aPeso', aPeso);
-  geo.setAttribute('aFuerza', aFuerza);
-  // las zonas del plan, cada una con el color de su producto
-  const aPlan = new T.BufferAttribute(new Float32Array(nv).fill(-1), 1);
-  const aPlanCol = new T.BufferAttribute(new Float32Array(nv * 3), 3);
-  aPlan.setUsage(T.DynamicDrawUsage);
-  aPlanCol.setUsage(T.DynamicDrawUsage);
-  geo.setAttribute('aPlan', aPlan);
-  geo.setAttribute('aPlanCol', aPlanCol);
-  // la piel del paciente: hasta 6 vistas por vértice (su sitio en el atlas y su peso) y cuánto se ve la foto; en ceros sin cara
-  const bufUv = new T.InterleavedBuffer(new Float32Array(nv * 12), 12);
-  const bufPeso = new T.InterleavedBuffer(new Float32Array(nv * 8), 8);
-  geo.setAttribute('aCaraA', new T.InterleavedBufferAttribute(bufUv, 4, 0));
-  geo.setAttribute('aCaraB', new T.InterleavedBufferAttribute(bufUv, 4, 4));
-  geo.setAttribute('aCaraC', new T.InterleavedBufferAttribute(bufUv, 4, 8));
-  geo.setAttribute('aCaraPA', new T.InterleavedBufferAttribute(bufPeso, 4, 0));
-  geo.setAttribute('aCaraPB', new T.InterleavedBufferAttribute(bufPeso, 4, 4));
-  const campos = new Map<number, Float32Array>(); // el de cada zona sola, según se piden
-  const campoDe = (z: number): Float32Array => {
-    let d = campos.get(z);
-    if (!d) campos.set(z, (d = campo(front, zonas, (e) => e === z, posArr)));
-    return d;
-  };
   const poner = (attr: THREE.BufferAttribute, z: number): void => {
-    (attr.array as Float32Array).set(z >= 0 ? campoDe(z) : new Float32Array(nv).fill(-1));
+    if (z >= 0) (attr.array as Float32Array).set(S.campoDe(z));
+    else (attr.array as Float32Array).fill(-1);
     attr.needsUpdate = true;
   };
   let clavePesos = '';
@@ -216,21 +168,21 @@ export async function montarCara(
     const clave = pesos.join(',');
     if (clave === clavePesos) return;
     clavePesos = clave;
+    const { front, zonas } = S;
     const enGrupo = (e: number): boolean => e >= 0 && pesos[e] > 0;
-    (aPeso.array as Float32Array).set(campo(front, zonas, enGrupo, posArr));
+    (S.attrs.peso.array as Float32Array).set(campo(front, zonas, enGrupo, S.pos));
     // la fuerza de cada vértice es la de su zona; los de fuera pegados a la frontera toman la de la zona de al lado, para que el tinte
     // llegue entero hasta el borde en vez de apagarse a mitad de triángulo
-    const f = aFuerza.array as Float32Array;
-    for (let i = 0; i < nv; i++) f[i] = enGrupo(zonas[i]) ? pesos[zonas[i]] : 0;
+    const f = S.attrs.fuerza.array as Float32Array;
+    for (let i = 0; i < S.nv; i++) f[i] = enGrupo(zonas[i]) ? pesos[zonas[i]] : 0;
     for (let k = 0; k < front.a.length; k++) {
       const a = front.a[k];
       const b = front.b[k];
       if (enGrupo(zonas[a]) && !enGrupo(zonas[b])) f[b] = Math.max(f[b], pesos[zonas[a]]);
       else if (enGrupo(zonas[b]) && !enGrupo(zonas[a])) f[a] = Math.max(f[a], pesos[zonas[b]]);
     }
-    aPeso.needsUpdate = aFuerza.needsUpdate = true;
+    S.attrs.peso.needsUpdate = S.attrs.fuerza.needsUpdate = true;
   };
-  geo.setAttribute('zona', new T.BufferAttribute(zonas, 1));
   geo.computeBoundingSphere();
 
   // —— el material: porcelana mate con un velo de satén, y el añadido que tiñe zonas ——
@@ -238,8 +190,6 @@ export async function montarCara(
     uTiempo: { value: 0 },
     uAcento: { value: new T.Color(op.acento) },
     uPlan: { value: 0 },
-    uCara: { value: 0 },
-    tCara: { value: null as THREE.Texture | null },
   };
   const mat = new T.MeshPhysicalMaterial({
     color: 0xe8e4de,
@@ -251,88 +201,13 @@ export async function montarCara(
     clearcoat: 0.12,
     clearcoatRoughness: 0.5,
   });
-  mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uni);
-    s.vertexShader = s.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        attribute float aSel;
-        attribute float aHover;
-        attribute float aPeso;
-        attribute float aFuerza;
-        attribute float aPlan;
-        attribute vec3 aPlanCol;
-        attribute vec4 aCaraA;
-        attribute vec4 aCaraB;
-        attribute vec4 aCaraC;
-        attribute vec4 aCaraPA;
-        attribute vec4 aCaraPB;
-        varying vec4 vCaraA;
-        varying vec4 vCaraB;
-        varying vec4 vCaraC;
-        varying vec4 vCaraPA;
-        varying vec4 vCaraPB;
-        varying float vSel;
-        varying float vHover;
-        varying float vPeso;
-        varying float vFuerza;
-        varying float vPlan;
-        varying vec3 vPlanCol;
-`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vSel = aSel; vHover = aHover; vPeso = aPeso; vFuerza = aFuerza; vPlan = aPlan; vPlanCol = aPlanCol;
-        vCaraA = aCaraA; vCaraB = aCaraB; vCaraC = aCaraC; vCaraPA = aCaraPA; vCaraPB = aCaraPB;`,
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uTiempo;
-        uniform vec3 uAcento;
-        uniform float uPlan;
-        uniform float uCara;
-        uniform sampler2D tCara;
-        varying vec4 vCaraA;
-        varying vec4 vCaraB;
-        varying vec4 vCaraC;
-        varying vec4 vCaraPA;
-        varying vec4 vCaraPB;
-        varying float vPlan;
-        varying vec3 vPlanCol;
-        varying float vSel;
-        varying float vHover;
-        varying float vPeso;
-        varying float vFuerza;
-        // dentro (> 0) o fuera, con el borde suavizado justo un píxel: nítido pero sin dientes
-        float dentro(float d) { float e = max(fwidth(d), 1e-4); return smoothstep(-e, e, d); }`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        // la piel del paciente: la mezcla de las vistas que mejor ven este punto, fundida con la porcelana fuera de la cara
-        if (uCara > 0.5) {
-          vec3 piel = texture2D(tCara, vCaraA.xy).rgb * vCaraPA.x + texture2D(tCara, vCaraA.zw).rgb * vCaraPA.y
-            + texture2D(tCara, vCaraB.xy).rgb * vCaraPA.z + texture2D(tCara, vCaraB.zw).rgb * vCaraPA.w
-            + texture2D(tCara, vCaraC.xy).rgb * vCaraPB.x + texture2D(tCara, vCaraC.zw).rgb * vCaraPB.y;
-          diffuseColor.rgb = mix(diffuseColor.rgb, piel, clamp(vCaraPB.z, 0.0, 1.0));
-        }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vPlanCol, dentro(vPlan) * uPlan * 0.6);
-        float pulso = 0.5 + 0.5 * sin(uTiempo * 2.6);
-        float w = max(max(dentro(vSel) * (0.78 + 0.22 * pulso), dentro(vHover) * 0.5), dentro(vPeso) * vFuerza * 0.82);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uAcento, w * 0.6);
-        totalEmissiveRadiance += uAcento * w * 0.16;
-        // un filo de luz en el contorno, como en las fotos de estudio
-        float filo = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
-        totalEmissiveRadiance += vec3(0.05, 0.055, 0.065) * filo;`,
-      );
-  };
+  mat.onBeforeCompile = (s) => tenir(s, uni);
   const cabeza = new T.Mesh(geo, mat);
   const escena = new T.Scene();
   escena.add(cabeza);
+  /** el busto del paciente, cuando lo hay: entonces la porcelana se esconde */
+  let vista: VistaBusto | null = null;
+  const pielVisible = (): THREE.Mesh => vista?.piel ?? cabeza;
 
   // el mapa de zonas (todas las fronteras, discretas; se calcula la primera vez que se pide) y el contorno de la elegida, del color del tema
   const geoMapa = new T.BufferGeometry();
@@ -447,7 +322,10 @@ export async function montarCara(
     }
     // las zonas: el mismo borde exacto que la zona elegida, con el color de su producto hasta el filo
     const enPlan = (e: number): boolean => colorZona.has(e);
-    (aPlan.array as Float32Array).set(colorZona.size ? campo(front, zonas, enPlan, posArr) : new Float32Array(nv).fill(-1));
+    const { front, zonas, nv } = S;
+    const { plan: aPlan, planCol: aPlanCol } = S.attrs;
+    if (colorZona.size) (aPlan.array as Float32Array).set(campo(front, zonas, enPlan, S.pos));
+    else (aPlan.array as Float32Array).fill(-1);
     const col = aPlanCol.array as Float32Array;
     col.fill(0);
     for (let i = 0; i < nv; i++) {
@@ -491,24 +369,47 @@ export async function montarCara(
   const clave = new T.DirectionalLight(0xfff4ea, 2);
   const relleno = new T.DirectionalLight(0xdfe8ff, 0.6);
   const contra = new T.DirectionalLight(0xffffff, 1.2);
-  escena.add(cielo, clave, relleno, contra);
-  const MONTAJES: Record<
-    Luz,
-    {
-      cielo: number;
-      clave: [number, number, number, number];
-      relleno: number;
-      contra: number;
-      env: number;
-    }
-  > = {
+  const focos = new T.Group();
+  focos.add(clave, relleno, contra);
+  escena.add(cielo, focos);
+  interface Montaje {
+    cielo: number;
+    clave: [number, number, number, number];
+    relleno: number;
+    contra: number;
+    env: number;
+  }
+  const MONTAJES: Record<Luz, Montaje> = {
     estudio: { cielo: 0.55, clave: [-3, 3.2, 4, 2.3], relleno: 0.55, contra: 1.4, env: 0.55 },
     rasante: { cielo: 0.12, clave: [5.5, 0.6, 0.6, 3.4], relleno: 0.05, contra: 0.5, env: 0.12 },
     clinica: { cielo: 1.05, clave: [0, 2, 5, 1.6], relleno: 0.9, contra: 0.5, env: 0.85 },
   };
+  // la cara del paciente trae el color de las fotos: lleva menos luz que la porcelana (con esta sale como en ellas)
+  const RETRATO: Record<Luz, Montaje> = {
+    estudio: { cielo: 0.55, clave: [-1.9, 1.85, 3.4, 1.25], relleno: 0.45, contra: 0.35, env: 0.56 },
+    rasante: { cielo: 0.16, clave: [4.4, 0.9, 0.75, 2.1], relleno: 0.05, contra: 0.4, env: 0.14 },
+    clinica: { cielo: 0.8, clave: [0, 1.4, 4.2, 0.8], relleno: 0.3, contra: 0.2, env: 0.66 },
+  };
+  const CIELOS = { porcelana: [0xf4f6ff, 0x30302c], retrato: [0xffffff, 0x6a5f58] };
   relleno.position.set(3.5, 0.4, 3);
   contra.position.set(-1.5, 2.5, -4);
+  clave.shadow.mapSize.set(2048, 2048);
+  Object.assign(clave.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.5, far: 9 });
+  clave.shadow.radius = 5;
+  clave.shadow.bias = -0.0006;
+  clave.shadow.normalBias = 0.012;
+  let modoLuz: Luz = 'estudio';
   let montaje = MONTAJES.estudio;
+  const elegirLuz = (modo: Luz): void => {
+    modoLuz = modo;
+    montaje = (vista ? RETRATO : MONTAJES)[modo];
+  };
+  /** con la porcelana las luces están quietas en la sala; con el paciente van con quien mira, como en un estudio donde gira él y no la cámara */
+  const llevarLuz = (): void => {
+    const giro = vista ? Math.atan2(camara.position.x - orbita.target.x, camara.position.z - orbita.target.z) : 0;
+    focos.rotation.y = giro;
+    escena.environmentRotation.y = giro;
+  };
   const aplicarLuz = (k: number): void => {
     cielo.intensity += (montaje.cielo - cielo.intensity) * k;
     const [x, y, z, i] = montaje.clave;
@@ -536,25 +437,40 @@ export async function montarCara(
     gapSize: 0.02,
     depthTest: false,
   });
-  const delante = 0.42; // a la profundidad media de los puntos que marcan (ojos, glabela, subnasale): de frente casi no hay paralaje; se pintan encima
   const alturas = [TERCIOS.trichion, TERCIOS.glabela, TERCIOS.subnasale, TERCIOS.menton];
   const anchoCara = Math.max(...QUINTOS.map(Math.abs)) + 0.12;
-  for (const y of alturas) {
-    const g = new T.BufferGeometry().setFromPoints([
-      new T.Vector3(-anchoCara, y, delante),
-      new T.Vector3(anchoCara, y, delante),
-    ]);
-    guias.add(new T.Line(g, matGuia));
-  }
-  for (const x of QUINTOS) {
-    const g = new T.BufferGeometry().setFromPoints([
-      new T.Vector3(x, alturas[1] + 0.06, delante),
-      new T.Vector3(x, alturas[2] - 0.02, delante),
-    ]);
-    const l = new T.Line(g, matGuia2);
-    l.computeLineDistances();
-    guias.add(l);
-  }
+  /** el punto de la porcelana que se ve de frente en (x, y): de ahí sale por dónde pasa cada línea en la cara del paciente */
+  const deFrente = (x: number, y: number): P3 => {
+    let z = -Infinity;
+    for (let i = 0; i < nv; i++)
+      if (Math.abs(posArr[i * 3] - x) < 0.02 && Math.abs(posArr[i * 3 + 1] - y) < 0.02 && posArr[i * 3 + 2] > z) z = posArr[i * 3 + 2];
+    return [x, y, Number.isFinite(z) ? z : 0.42];
+  };
+  const alturasAhora = (): number[] => alturas.map((y) => (S !== porcelana ? S.verP(deFrente(0, y))[1] : y));
+  const hacerGuias = (): void => {
+    for (const l of [...guias.children]) {
+      (l as THREE.Line).geometry.dispose();
+      guias.remove(l);
+    }
+    // a la profundidad media de los puntos que marcan (ojos, glabela, subnasale): de frente casi no hay paralaje; se pintan encima
+    const delante = 0.42;
+    const conBusto = S !== porcelana;
+    const ys = alturasAhora();
+    const ojos = (alturas[1] + alturas[2]) / 2 + 0.04;
+    const xs = QUINTOS.map((x) => (conBusto ? S.verP(deFrente(x, ojos))[0] : x));
+    const ancho = conBusto ? Math.max(...xs.map(Math.abs)) + 0.12 : anchoCara;
+    for (const y of ys)
+      guias.add(new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(-ancho, y, delante), new T.Vector3(ancho, y, delante)]), matGuia));
+    for (const x of xs) {
+      const l = new T.Line(
+        new T.BufferGeometry().setFromPoints([new T.Vector3(x, ys[1] + 0.06, delante), new T.Vector3(x, ys[2] - 0.02, delante)]),
+        matGuia2,
+      );
+      l.computeLineDistances();
+      guias.add(l);
+    }
+  };
+  hacerGuias();
   guias.visible = false;
   guias.renderOrder = 10;
   escena.add(guias);
@@ -588,11 +504,19 @@ export async function montarCara(
   const enfocar = (id: ZonaId | null, frente = false): void => {
     const e = frente ? FRENTE : id ? ENFOQUE[id] : VISTA;
     const m1 = new T.Vector3(...e.mira);
+    // en la cara del paciente cada zona está donde está la suya: la cámara se corre lo mismo
+    const corre = new T.Vector3();
+    if (vista && id && !frente) {
+      const a = ANCLA[id];
+      corre.set(...S.verP(a)).sub(new T.Vector3(...a));
+    }
     // un poco más lejos de lo que marca ENFOQUE: se ve la zona con su contexto alrededor
     const d1 = new T.Vector3(...e.desde)
       .sub(m1)
       .multiplyScalar(id ? 1.6 : 1)
-      .add(m1);
+      .add(m1)
+      .add(corre);
+    m1.add(corre);
     if (op.quieto) {
       orbita.target.copy(m1);
       camara.position.copy(d1);
@@ -617,23 +541,20 @@ export async function montarCara(
     const r = canvas.getBoundingClientRect();
     p.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     rayo.setFromCamera(p, camara);
-    const h = rayo.intersectObject(cabeza, false)[0];
+    const malla = pielVisible();
+    const h = rayo.intersectObject(malla, false)[0];
     if (!h?.face) return null;
     // la zona del punto exacto tocado (con la misma regla que dibuja las fronteras), no la del primer vértice del triángulo
-    let q = cabeza.worldToLocal(h.point.clone());
+    let q = malla.worldToLocal(h.point.clone());
     let n = h.face.normal.clone().normalize();
-    if (forma) {
-      // con la cara del paciente, el mismo sitio del triángulo en la cabeza de siempre: ahí se guardan las marcas
-      const V = (arr: Float32Array, i: number): THREE.Vector3 => new T.Vector3(arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]);
-      const { a, b, c } = h.face;
-      const bar = T.Triangle.getBarycoord(q, V(posVis, a), V(posVis, b), V(posVis, c), new T.Vector3());
-      if (bar) {
-        const A = V(posArr, a);
-        const B = V(posArr, b);
-        const C = V(posArr, c);
-        q = A.clone().multiplyScalar(bar.x).add(B.clone().multiplyScalar(bar.y)).add(C.clone().multiplyScalar(bar.z));
-        n = new T.Triangle(A, B, C).getNormal(new T.Vector3());
-      }
+    if (S !== porcelana) {
+      // en el busto, el mismo sitio en la porcelana: ahí se guardan las marcas
+      const V = (i: number): THREE.Vector3 => new T.Vector3(S.pos[i * 3], S.pos[i * 3 + 1], S.pos[i * 3 + 2]);
+      const bar = T.Triangle.getBarycoord(q, V(h.face.a), V(h.face.b), V(h.face.c), new T.Vector3());
+      if (!bar) return null;
+      const c = S.aPorcelana(h.face, bar);
+      q = new T.Vector3(...c.pos);
+      n = new T.Vector3(...c.nor);
     }
     const z = zonaEn(q.x, q.y, q.z, n.x, n.y, n.z);
     return { pos: [q.x, q.y, q.z], nor: [n.x, n.y, n.z], zona: z >= 0 ? ZONAS_IDS[z] : null };
@@ -764,6 +685,8 @@ export async function montarCara(
   canvas.addEventListener('pointerup', alSubir);
 
   // —— tamaño y visibilidad ——
+  let flojo = 0; // con la cara del paciente, si el equipo no da para tanto pelo: 1 = menos pelos, 2 = además, menos píxeles
+  let lento = 0;
   let w = 0;
   let h = 0;
   const ajustar = (): void => {
@@ -771,12 +694,13 @@ export async function montarCara(
     if (r.width < 2 || r.height < 2) return;
     w = r.width;
     h = r.height;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, flojo > 1 ? 1.25 : 2));
     renderer.setSize(w, h, false);
     camara.aspect = w / h;
     // en pantallas altas y estrechas (móvil) se abre el ángulo para que quepa la cabeza entera
     camara.fov = w / h < 0.8 ? 38 : 30;
     camara.updateProjectionMatrix();
+    vista?.medida(canvas.height, camara.fov);
   };
   const obs = new ResizeObserver(ajustar);
   obs.observe(canvas);
@@ -812,6 +736,17 @@ export async function montarCara(
     const dt = Math.min(0.05, (ahora - ultimo) / 1000);
     ultimo = ahora;
     uni.uTiempo.value = op.quieto ? 0 : ahora / 1000;
+    if (vista) {
+      vista.cuadro(dt);
+      // por debajo de unos 24 cuadros por segundo durante un par de segundos, se aligera
+      lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt * 2);
+      if (lento > 2 && flojo < 2) {
+        lento = 0;
+        flojo++;
+        vista.pelos(0.55);
+        if (flojo > 1) ajustar();
+      }
+    }
     aplicarLuz(Math.min(1, dt * 4));
     if (viaje) {
       const k = Math.min(1, (ahora - viaje.t0) / viaje.dur);
@@ -832,6 +767,7 @@ export async function montarCara(
       pendiente = null;
       if (z !== hoverActual) op.alPasar((hoverActual = z));
     }
+    llevarLuz();
     renderer.render(escena, camara);
     moverEtiqueta();
     if (!listo) {
@@ -843,6 +779,9 @@ export async function montarCara(
 
   let hoverPuesto = -1;
   let selPuesta = -1;
+  let pedido = 0; // el último busto pedido: uno que llegue tarde se descarta
+  let suelta = false;
+  let enArcilla = false;
   let cursor = '';
   const ponerCursor = (): void => {
     canvas.style.cursor = herr === 'punto' || herr === 'linea' || herr === 'borrar' ? 'crosshair' : cursor;
@@ -885,7 +824,7 @@ export async function montarCara(
         const dist = dir.length();
         if (n.dot(dir.normalize()) < 0.12) continue; // de espaldas a la cámara
         rayo.set(camara.position, v.clone().sub(camara.position).normalize());
-        const h = rayo.intersectObject(cabeza, false)[0];
+        const h = rayo.intersectObject(pielVisible(), false)[0];
         if (h && h.distance < dist - 0.03) continue; // tapada por otra parte de la cara
         v.project(camara);
         const sx = ((v.x + 1) / 2) * L;
@@ -951,13 +890,13 @@ export async function montarCara(
   return {
     marcar(m) {
       const hv = m.hover ? indice.get(m.hover)! : -1;
-      if (hv !== hoverPuesto) poner(aHover, (hoverPuesto = hv));
+      if (hv !== hoverPuesto) poner(S.attrs.hover, (hoverPuesto = hv));
       if (m.bordes) hacerMapa();
       mapa.visible = m.bordes;
       const s = m.sel ? indice.get(m.sel)! : -1;
       if (s !== selPuesta || !geoContorno.attributes['position']) {
         trazarContorno(s);
-        poner(aSel, (selPuesta = s));
+        poner(S.attrs.sel, (selPuesta = s));
       }
       ponerPesos(ZONAS_IDS.map((id) => m.pesos[id] ?? 0));
       if (m.proporciones && !guias.visible) enfocar(null, true);
@@ -969,7 +908,7 @@ export async function montarCara(
     },
     enfocar,
     luz(modo) {
-      montaje = MONTAJES[modo];
+      elegirLuz(modo);
       if (op.quieto) aplicarLuz(1);
     },
     girar(si) {
@@ -1012,14 +951,14 @@ export async function montarCara(
       ];
       const antes = {
         pos: camara.position.clone(),
-        montaje,
+        luz: modoLuz,
         guias: guias.visible,
         mapa: mapa.visible,
         plan: uni.uPlan.value,
         grupo: grupoPlan.visible,
         contorno: contornoPlan.visible,
       };
-      montaje = MONTAJES.clinica;
+      elegirLuz('clinica');
       aplicarLuz(1);
       guias.visible = mapa.visible = false;
       uni.uPlan.value = 1;
@@ -1029,10 +968,12 @@ export async function montarCara(
       camara.aspect = 1;
       camara.fov = 30;
       camara.updateProjectionMatrix();
-      const lienzos = vistas.map((vista) => {
-        camara.position.set(...vista.desde);
-        camara.lookAt(...vista.mira);
+      vista?.medida(L, 30);
+      const lienzos = vistas.map((v) => {
+        camara.position.set(...v.desde);
+        camara.lookAt(...v.mira);
         camara.updateMatrixWorld();
+        llevarLuz();
         renderer.render(escena, camara);
         const c = document.createElement('canvas');
         c.width = c.height = L;
@@ -1040,10 +981,10 @@ export async function montarCara(
         g.fillStyle = fondo;
         g.fillRect(0, 0, L, L);
         g.drawImage(canvas, 0, 0, L, L);
-        numerar(g, L, nums, vista.k);
-        return { titulo: vista.titulo, c };
+        numerar(g, L, nums, v.k);
+        return { titulo: v.titulo, c };
       });
-      montaje = antes.montaje;
+      elegirLuz(antes.luz);
       aplicarLuz(1);
       guias.visible = antes.guias;
       mapa.visible = antes.mapa;
@@ -1062,56 +1003,55 @@ export async function montarCara(
         }),
       );
     },
-    malla: () => ({ pos: posArr, indices }),
-    async cara(c) {
-      let nueva: FormaCara | null = null;
-      let tex: THREE.Texture | null = null;
-      if (c) {
-        const [{ formaDeCara }, img] = await Promise.all([
-          import('./cara/aplicar'),
-          new Promise<HTMLImageElement>((res, rej) => {
-            const i = new Image();
-            i.onload = () => res(i);
-            i.onerror = () => rej(new Error('El atlas de la piel no se puede leer'));
-            i.src = c.atlas;
-          }),
-        ]);
-        nueva = await formaDeCara(c, posArr, indices);
-        tex = new T.Texture(img);
-        tex.flipY = false; // las coordenadas del atlas van con v hacia abajo, como la imagen
-        tex.colorSpace = T.SRGBColorSpace;
-        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        tex.needsUpdate = true;
+    async busto(b) {
+      const n = ++pedido;
+      let nueva: VistaBusto | null = null;
+      if (b) {
+        const { montarBusto } = await import('./busto/vista');
+        nueva = await montarBusto(T, renderer, b, uni, op.quieto);
       }
-      uni.tCara.value?.dispose();
-      uni.tCara.value = tex;
-      uni.uCara.value = nueva ? 1 : 0;
-      forma = nueva;
-      posVis = nueva ? nueva.pos : posArr;
-      norVis = nueva ? nueva.nor : norArr;
-      // las posiciones y normales del archivo pueden ir intercaladas: se copian una a una
-      for (let i = 0; i < nv; i++) {
-        pos.setXYZ(i, posVis[i * 3], posVis[i * 3 + 1], posVis[i * 3 + 2]);
-        nor.setXYZ(i, norVis[i * 3], norVis[i * 3 + 1], norVis[i * 3 + 2]);
+      if (n !== pedido || suelta) return nueva?.liberar(); // mientras se preparaba se ha pedido otra cosa
+      if (vista) {
+        escena.remove(vista.grupo);
+        vista.liberar();
       }
-      pos.needsUpdate = nor.needsUpdate = true;
-      (bufUv.array as Float32Array).set(nueva ? nueva.uv : new Float32Array(nv * 12));
-      (bufPeso.array as Float32Array).set(nueva ? nueva.pesos : new Float32Array(nv * 8));
-      bufUv.needsUpdate = bufPeso.needsUpdate = true;
-      geo.computeBoundingSphere();
-      geo.boundingBox = null;
-      // con piel, menos velo de porcelana
-      mat.sheen = nueva ? 0.12 : 0.35;
-      mat.clearcoat = nueva ? 0.05 : 0.12;
-      // las líneas y las marcas, otra vez sobre la superficie nueva
+      vista = nueva;
+      flojo = lento = 0;
+      if (vista) {
+        escena.add(vista.grupo);
+        vista.arcilla(enArcilla);
+      }
+      cabeza.visible = !vista;
+      S = vista ? vista.S : porcelana;
+      clave.castShadow = !!vista;
+      const [arriba, abajo] = vista ? CIELOS.retrato : CIELOS.porcelana;
+      cielo.color.set(arriba);
+      cielo.groundColor.set(abajo);
+      elegirLuz(modoLuz);
+      aplicarLuz(1); // la piel entra ya con su luz: si no, se ve quemada medio segundo
+      orbita.minDistance = vista ? 1.1 : 1.6; // en la cara de verdad hay detalle que mirar de cerca
+      ajustar();
+      // las líneas, el tinte y las marcas, otra vez sobre la piel nueva
       mapaHecho = false;
       if (mapa.visible) hacerMapa();
-      if (geoContorno.attributes['position']) trazarContorno(selPuesta);
+      trazarContorno(selPuesta);
+      poner(S.attrs.sel, selPuesta);
+      poner(S.attrs.hover, hoverPuesto);
+      const pesos = clavePesos ? clavePesos.split(',').map(Number) : [];
+      clavePesos = '';
+      if (pesos.length) ponerPesos(pesos);
+      hacerGuias();
       pintarPlan(marcasPlan, grupoPlan.visible);
     },
+    arcilla(si) {
+      enArcilla = si;
+      vista?.arcilla(si);
+    },
+    tercios: () => alturasAhora(),
     liberar() {
       cancelAnimationFrame(raf);
-      uni.tCara.value?.dispose();
+      suelta = true;
+      vista?.liberar();
       canvas.removeEventListener('pointerdown', alBajarTrazo, { capture: true });
       canvas.removeEventListener('pointermove', alMoverTrazo);
       canvas.removeEventListener('pointerup', alSoltarTrazo);

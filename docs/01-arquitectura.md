@@ -33,6 +33,12 @@ La escena (con three.js) se carga con `import()` dentro de `afterNextRender`. As
 - **Pinta el plan:** bolitas en los pinchazos, tubos finos (`TubeGeometry` sobre una `CatmullRomCurve3`) en las líneas y las zonas teñidas con el color de su producto, con su contorno.
 - **Hace las fotos para el PDF:** tres cámaras fijas (frente y los dos lados) con luz clínica. Encima se dibujan las etiquetas numeradas, que se empujan entre sí para no pisarse. Después todo vuelve a como estaba antes de que se vea un solo fotograma.
 
+- **Enseña la cabeza del paciente** (`busto/vista.ts`) en vez de la porcelana. Las dos son «superficies» (`busto/superficie.ts`): mallas en las que cada vértice sabe qué sitio tiene en la porcelana. Zonas, fronteras y marcas se calculan siempre con ese sitio, así que valen para cualquier cara.
+
+## La cabeza del paciente (`cara/` y `busto/`)
+
+`cara/captura.ts` es el diálogo: cámara, vídeo o fotos. `busto/hacer.ts` recibe las imágenes elegidas, las prepara en la pantalla (MediaPipe necesita el DOM) y encarga la reconstrucción a un *worker* (`busto/obrero.ts`). El resultado, un `Busto` (`busto/tipos.ts`), se guarda en IndexedDB (`busto/guardado.ts`) y se pasa a la escena. Los pasos están en [06-cara-del-paciente.md](06-cara-del-paciente.md#cómo-funciona).
+
 ## El plan (`plan*.ts`)
 
 - `plan.ts` es lógica pura: productos, el tipo `Plan`, los totales, los viales y el guardado en `localStorage`.
@@ -50,4 +56,5 @@ El PDF lo monta `informe.ts`, y `pdf.ts` escribe los bytes. Se explica en [03-pl
 - el catálogo (que toda zona tenga tratamientos y que toda ficha usada exista);
 - la búsqueda;
 - el plan y el PDF (`plan.spec.ts`): totales, viales, espejo, WinAnsi, tabla `xref` correcta y paso a una segunda página;
+- la cabeza del paciente (`busto/busto.spec.ts`) y la elección de imágenes (`cara/coleccion.spec.ts`);
 - `color-css`.

@@ -22,8 +22,9 @@ import type { EscenaCara, Luz } from './escena';
 import { AVISO, FICHAS, ZONAS, type Intensidad, type Uso, type Zona } from './zonas-catalogo';
 import { ZONAS_IDS, type Tercio, type ZonaId } from './zonas-ids';
 import { TERCIOS } from './zonas-malla';
-import { CapturaCara, type MallaCabeza } from './cara/captura';
-import { CLAVE_CARA, CLAVES_VIEJAS, leerCara, type CaraPaciente } from './cara/modelo';
+import { loAproximado, type Busto } from './busto/tipos';
+import { borrarBusto, guardarBusto, leerBusto } from './busto/guardado';
+import { CapturaCara } from './cara/captura';
 
 type Modo = 'zonas' | 'tratamientos' | 'proporciones' | 'plan';
 type Estado = 'cargando' | 'listo' | 'fallo' | 'sin-3d';
@@ -52,12 +53,13 @@ const DUDAS = [
   'Caída del cabello',
 ];
 
-/** la cara guardada con el método anterior se borra (son fotos de una persona: no se quedan olvidadas en el navegador) y se dice */
+/** las caras de los métodos anteriores se borran (son fotos de una persona: no se quedan olvidadas en el navegador) y se dice */
 function retirarCaraVieja(): string {
+  const viejas = ['estetica-facial-cara-v1', 'estetica-facial-cara-v2', 'estetica-facial-cara-v3'];
   try {
-    if (!CLAVES_VIEJAS.some((k) => localStorage.getItem(k))) return '';
-    CLAVES_VIEJAS.forEach((k) => localStorage.removeItem(k));
-    return 'Ahora se mide también la nariz, la papada y el cuello: vuelve a capturar la cara para verlo.';
+    if (!viejas.some((k) => localStorage.getItem(k))) return '';
+    viejas.forEach((k) => localStorage.removeItem(k));
+    return 'La cara del paciente se hace ahora de otra manera y se parece mucho más: vuelve a capturarla.';
   } catch {
     return '';
   }
@@ -117,10 +119,13 @@ export class Estetica {
   /** el plan de tratamiento (modo «Plan») */
   protected readonly plan = new PlanEstado();
   protected readonly generando = signal(false);
-  /** la cara del paciente (forma y piel sacadas de su vídeo o sus fotos), si se ha capturado; se guarda en este navegador */
-  protected readonly caraPaciente = signal<CaraPaciente | null>(leerCara(leerGuardado(CLAVE_CARA)));
+  /** el busto del paciente (hecho con su vídeo o sus fotos), si lo hay; se guarda en este navegador */
+  protected readonly caraPaciente = signal<Busto | null>(null);
   /** se puede comparar con la cabeza de porcelana sin perder la cara */
   protected readonly verCara = signal(true);
+  /** la cara del paciente en arcilla, sin su piel: para fijarse solo en la forma */
+  protected readonly arcilla = signal(false);
+  protected readonly conPaciente = computed(() => !!this.caraPaciente() && this.verCara());
   protected readonly poniendoCara = signal(false);
   protected readonly avisoCara = signal(retirarCaraVieja());
   private colaCara: Promise<void> = Promise.resolve();
@@ -144,14 +149,8 @@ export class Estetica {
     if (this.modo() === 'tratamientos' && this.ficha()) return pesosDeFicha(this.ficha()!);
     return {};
   });
-  /** las proporciones de esta cabeza: lo que ocupa cada tercio del total */
-  protected readonly tercios = (() => {
-    const a = TERCIOS.trichion - TERCIOS.glabela;
-    const b = TERCIOS.glabela - TERCIOS.subnasale;
-    const c = TERCIOS.subnasale - TERCIOS.menton;
-    const t = a + b + c;
-    return [a, b, c].map((x) => Math.round((x / t) * 100));
-  })();
+  /** las proporciones de la cabeza que se ve: lo que ocupa cada tercio del total */
+  protected readonly tercios = signal(repartoTercios([TERCIOS.trichion, TERCIOS.glabela, TERCIOS.subnasale, TERCIOS.menton]));
 
   constructor() {
     if (this.avisoCara()) setTimeout(() => this.avisoCara.set(''), 12000); // tapa los mandos: se quita solo
@@ -196,6 +195,15 @@ export class Estetica {
       const c = this.verCara() ? this.caraPaciente() : null;
       if (this.escena) this.ponerEnEscena(c);
     });
+    effect(() => {
+      const si = this.arcilla();
+      this.escena?.arcilla(si);
+    });
+    leerBusto()
+      .then((b) => {
+        if (b && !this.caraPaciente()) this.caraPaciente.set(b);
+      })
+      .catch(() => undefined); // sin almacenamiento (ventana privada): se empieza con la porcelana
     // la cámara va a la zona elegida, o vuelve a la vista general
     effect(() => {
       const id = this.sel();
@@ -262,12 +270,13 @@ export class Estetica {
   }
 
   /** pone (o quita) la cara en la escena, en orden: si se pide otra antes de acabar, va detrás */
-  private ponerEnEscena(c: CaraPaciente | null): void {
+  private ponerEnEscena(c: Busto | null): void {
     const escena = this.escena;
     if (!escena) return;
     this.poniendoCara.set(!!c);
     this.colaCara = this.colaCara
-      .then(() => escena.cara(c))
+      .then(() => escena.busto(c))
+      .then(() => this.tercios.set(repartoTercios(escena.tercios())))
       .catch(() => {
         this.avisoCara.set('No se pudo poner la cara del paciente.');
         setTimeout(() => this.avisoCara.set(''), 5000);
@@ -275,20 +284,21 @@ export class Estetica {
       .finally(() => this.poniendoCara.set(false));
   }
 
-  /** la cabeza de siempre, para que la captura ajuste el contorno de las fotos a ella */
-  protected readonly malla = (): MallaCabeza | null => this.escena?.malla() ?? null;
-
   protected abrirCaptura(): void {
     this.captura().abrir();
   }
 
-  /** la cara recién capturada: se ve y se guarda (si cabe en el almacenamiento del navegador) */
-  protected caraLista(c: CaraPaciente): void {
+  /** la cara recién hecha: se ve de frente y se guarda (si cabe en el almacenamiento del navegador) */
+  protected async caraLista(c: Busto): Promise<void> {
     this.caraPaciente.set(c);
     this.verCara.set(true);
-    this.avisoCara.set('');
+    this.arcilla.set(false);
+    const falta = loAproximado(c);
+    this.avisoCara.set(falta);
+    if (falta) setTimeout(() => this.avisoCara() === falta && this.avisoCara.set(''), 9000);
+    if (!this.sel()) this.escena?.enfocar(null);
     try {
-      localStorage.setItem(CLAVE_CARA, JSON.stringify(c));
+      await guardarBusto(c);
     } catch {
       this.avisoCara.set('La cara no cabe en el almacenamiento del navegador: se verá solo hasta que cierres la página.');
       setTimeout(() => this.avisoCara.set(''), 6000);
@@ -297,11 +307,11 @@ export class Estetica {
 
   protected quitarCara(): void {
     this.caraPaciente.set(null);
-    try {
-      localStorage.removeItem(CLAVE_CARA);
-    } catch {
-      /* sin almacenamiento */
-    }
+    this.arcilla.set(false);
+    borrarBusto().catch(() => {
+      this.avisoCara.set('No se ha podido borrar la cara de este navegador: inténtalo otra vez.');
+      setTimeout(() => this.avisoCara.set(''), 6000);
+    });
   }
 
   /** tocar la cara: elige la zona (o la suelta si se toca fuera); cualquier toque para el recorrido */
@@ -341,7 +351,7 @@ export class Estetica {
     this.generando.set(true);
     try {
       const fotos = await this.escena.fotos(this.plan.numeros(), '#f4f2ee');
-      const bytes = informe(this.plan.plan(), fotos, (id) => ZONAS[id].nombre);
+      const bytes = informe(this.plan.plan(), fotos, (id) => ZONAS[id].nombre, this.conPaciente());
       const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
       const d = this.plan.plan().datos;
       const nombre = d.paciente
@@ -462,10 +472,7 @@ export class Estetica {
   }
 }
 
-function leerGuardado(clave: string): string | null {
-  try {
-    return localStorage.getItem(clave);
-  } catch {
-    return null;
-  }
+/** lo que ocupa cada tercio, en %, a partir de las alturas de sus cuatro líneas */
+function repartoTercios([a, b, c, d]: number[]): number[] {
+  return [a - b, b - c, c - d].map((x) => Math.round((x / (a - d)) * 100));
 }

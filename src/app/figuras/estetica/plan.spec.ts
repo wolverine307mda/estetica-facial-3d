@@ -129,4 +129,12 @@ describe('el PDF hecho a mano', () => {
     expect(s).toMatch(/\/Count [2-9]/);
     expect(s).toContain('(Revisi\\363n a los 15 d\\355as.)');
   });
+
+  it('el informe dice si la cabeza dibujada es la de porcelana o la hecha con las fotos del paciente', () => {
+    const plan: Plan = { ...planVacio(), marcas: [marca({})] };
+    expect(texto(informe(plan, [], (id) => ZONAS[id].nombre))).toContain('modelo 3D gen\\351rico');
+    const suya = texto(informe(plan, [], (id) => ZONAS[id].nombre, true));
+    expect(suya).not.toContain('modelo 3D gen\\351rico');
+    expect(suya).toContain('a partir de fotos del paciente');
+  });
 });

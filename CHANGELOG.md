@@ -1,5 +1,17 @@
 # Cambios
 
+## 1.3.0 · 17-12-2026
+
+- **La cabeza entera del paciente, no una máscara:** cara, pelo, barba, cejas, ojos, orejas y cuello. Se parte de un modelo hecho con cabezas reales (GNM Head, de Google), se encaja en todas las fotos a la vez y se moldea punto a punto.
+- **Pelo de verdad:** unos 50 000 pelos sueltos en la cabeza, la barba, las cejas y las pestañas, con su brillo.
+- **La piel** es una sola imagen para toda la cabeza, sin costuras y con parte de la luz de las fotos quitada, para poder iluminarla de otra forma.
+- **Precisión:** 1,3 mm de media en la cara frente a un escaneo de forma conocida.
+- La reconstrucción va en su propio hilo y se puede cancelar. Tarda alrededor de un minuto.
+- Cabeza de ejemplo nueva: cuatro vistas de un escaneo de libre uso. Fuera la herramienta `#/anclar` y las vistas inventadas.
+- Opcional: un servidor propio que mida el relieve de la piel (`busto/red.ts`).
+- La web solo puede pedir archivos a su propio sitio y los modelos a Google: MediaPipe ya no manda estadísticas de uso.
+- Hay que repetir la captura: las caras guardadas antes se borran.
+
 ## 1.2.0 · 16-12-2026
 
 - **Nariz, mandíbula, papada y cuello medidos en las fotos:** la malla se ajusta al contorno de la persona en cada vista. En una cabeza inventada de forma conocida, el error medio baja de 2,9 a 1,3 mm en la nariz y de 6,9 a 2,1 en la papada.

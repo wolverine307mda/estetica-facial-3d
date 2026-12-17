@@ -10,15 +10,15 @@
     @case ('inicio') {
       <div class="cuerpo">
         <p>
-          Pon la forma y la piel del paciente sobre la cabeza 3D: las zonas, el plan y el PDF siguen funcionando igual, pero sobre su cara.
-          Lo mejor es un <strong>vídeo girando la cabeza despacio</strong> de un lado a otro; también valen varias fotos (de frente y de
-          los dos lados) o una sola de frente, con menos detalle.
+          Hace una cabeza 3D con la cara, el pelo, las orejas y el cuello del paciente. Las zonas, el plan y el PDF siguen funcionando igual,
+          pero sobre ella. Lo mejor es un <strong>vídeo girando la cabeza despacio</strong> de un lado a otro; también valen varias fotos:
+          una de frente y una o dos de cada lado.
         </p>
         <ul class="consejos">
-          <li>Luz suave de frente, sin sombras fuertes ni contraluz.</li>
-          <li>Pelo recogido, sin gafas, cara relajada y boca cerrada.</li>
-          <li>Que la cabeza gire, no la cámara: unos 50° a cada lado o más. Al final, barbilla arriba, para ver la papada.</li>
-          <li>Cuello despejado y un fondo que no sea del color de la piel: de ahí salen el perfil de la nariz y la papada.</li>
+          <li>Luz suave y pareja de frente, sin sombras fuertes ni contraluz.</li>
+          <li>Ojos abiertos mirando al frente de la cara, boca cerrada, sin gafas y con las orejas a la vista.</li>
+          <li>Que gire la cabeza, no la cámara: unos 60° a cada lado. Al final, barbilla arriba, para ver la papada.</li>
+          <li>Que entren la cabeza entera y el cuello. Las fotos, todas con la misma cámara y sin recortar.</li>
         </ul>
         <label class="permiso">
           <input type="checkbox" [checked]="permiso()" (change)="permiso.set($any($event.target).checked)" />
@@ -37,15 +37,21 @@
             <input type="file" accept="image/*,video/*" multiple [disabled]="!permiso()" (change)="archivos($event)" />
           </label>
         </div>
+        <label class="espejo">
+          <input type="checkbox" [checked]="espejo()" (change)="espejo.set($any($event.target).checked)" />
+          <span>Lo que voy a subir son selfies en espejo (los letreros salen al revés)</span>
+        </label>
         <p class="privado">
-          Las imágenes se procesan en este dispositivo y no se envían a ningún sitio. La primera vez se descarga el detector de caras de
-          MediaPipe (unos 8 MB, de Google). La cara se guarda solo en este navegador.
+          Las imágenes se procesan en este dispositivo y no se envían a ningún sitio. La cabeza terminada se queda solo en este navegador. La
+          primera vez se descargan unos 30 MB: la cabeza de partida y los modelos de MediaPipe, de Google.
         </p>
-        <button type="button" class="enlace" (click)="ejemplo()">
-          ¿Sin paciente a mano? Prueba con una cabeza de ejemplo (9 vistas inventadas)
-        </button>
-        @if (hay()) {
-          <button type="button" class="enlace quitar" (click)="quitarCara()">Quitar la cara actual y volver a la cabeza de porcelana</button>
+        <button type="button" class="enlace" (click)="ejemplo()">¿Sin paciente a mano? Prueba con una cabeza de ejemplo</button>
+        @if (actual(); as a) {
+          <p class="ficha">
+            La cabeza de ahora: {{ a.fotos === 1 ? 'una foto' : a.fotos + ' fotos' }}, hecha el {{ fecha(a.fecha) }}. Su contorno se aparta del de las
+            fotos {{ a.error.toFixed(1).replace('.', ',') }} mm de media. {{ loAproximado(a) }}
+          </p>
+          <button type="button" class="enlace quitar" (click)="quitarCara()">Borrarla y volver a la cabeza de porcelana</button>
         }
       </div>
     }
@@ -79,10 +85,20 @@
       </div>
     }
     @case ('analizando') {
-      <div class="cuerpo centro" role="status">
-        <span class="girando" aria-hidden="true"></span>
-        <p>{{ mensaje() }}</p>
-        <progress [value]="progreso()" max="1"></progress>
+      <div class="cuerpo centro">
+        @if (miniaturas().length) {
+          <ul class="miniaturas" aria-label="Imágenes elegidas">
+            @for (m of miniaturas(); track $index) {
+              <li><img [src]="m" alt="" width="72" height="72" /></li>
+            }
+          </ul>
+        } @else {
+          <span class="girando" aria-hidden="true"></span>
+        }
+        <p role="status">{{ mensaje() }}</p>
+        <progress [value]="progreso()" max="1" aria-label="Avance"></progress>
+        <small>{{ miniaturas().length ? porciento() + ' % · suele tardar alrededor de un minuto' : porciento() + ' %' }}</small>
+        <button type="button" class="enlace" (click)="cerrar()">Cancelar</button>
       </div>
     }
     @case ('error') {
