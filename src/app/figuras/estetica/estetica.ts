@@ -26,17 +26,37 @@ import { AVISO, FICHAS, ZONAS, type Intensidad, type Uso, type Zona } from './zo
 import { ZONAS_IDS, type Tercio, type ZonaId } from './zonas-ids';
 import { TERCIOS } from './zonas-malla';
 import { loAproximado, type Busto } from './busto/tipos';
-import { CapturaCara } from './cara/captura';
+import { CapturaCara, type CaraHecha } from './cara/captura';
+import type { FotosCara } from './cara/fotos-cara';
 
 type Modo = 'zonas' | 'tratamientos' | 'proporciones' | 'plan';
 type Estado = 'cargando' | 'listo' | 'fallo' | 'sin-3d';
 type Piel = 'piel' | 'arcilla' | 'porcelana';
 
 const MODOS: { id: Modo; nombre: string; icono: string }[] = [
-  { id: 'zonas', nombre: 'Zonas', icono: 'M12 3c-4.2 0-7 2.6-7 6.6C5 15 8.6 21 12 21s7-6 7-11.4C19 5.6 16.2 3 12 3zM9 10.5h.01M15 10.5h.01M10 16h4' },
-  { id: 'tratamientos', nombre: 'Tratamientos', icono: 'M17 3l4 4M19 5l-3 3M14 6l4 4-8 8H6v-4zM6 18l-3 3M9.5 10.5l2 2M12 8l2 2' },
-  { id: 'proporciones', nombre: 'Proporciones', icono: 'M12 3c-4.2 0-7 2.6-7 6.6C5 15 8.6 21 12 21s7-6 7-11.4C19 5.6 16.2 3 12 3zM2.5 9h19M2.5 15h19' },
-  { id: 'plan', nombre: 'Plan', icono: 'M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 2.5h6v3H9zM9 11h6M9 15h4' },
+  {
+    id: 'zonas',
+    nombre: 'Zonas',
+    icono:
+      'M12 3c-4.2 0-7 2.6-7 6.6C5 15 8.6 21 12 21s7-6 7-11.4C19 5.6 16.2 3 12 3zM9 10.5h.01M15 10.5h.01M10 16h4',
+  },
+  {
+    id: 'tratamientos',
+    nombre: 'Tratamientos',
+    icono: 'M17 3l4 4M19 5l-3 3M14 6l4 4-8 8H6v-4zM6 18l-3 3M9.5 10.5l2 2M12 8l2 2',
+  },
+  {
+    id: 'proporciones',
+    nombre: 'Proporciones',
+    icono:
+      'M12 3c-4.2 0-7 2.6-7 6.6C5 15 8.6 21 12 21s7-6 7-11.4C19 5.6 16.2 3 12 3zM2.5 9h19M2.5 15h19',
+  },
+  {
+    id: 'plan',
+    nombre: 'Plan',
+    icono:
+      'M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 2.5h6v3H9zM9 11h6M9 15h4',
+  },
 ];
 const LUCES: { id: Luz; nombre: string; pista: string }[] = [
   { id: 'estudio', nombre: 'Estudio', pista: 'Luz de estudio' },
@@ -61,7 +81,9 @@ const INTENSIDAD: Record<Intensidad, string> = {
   2: 'Mínimamente invasivo',
   3: 'Cirugía',
 };
-const CLAVE_PISTA = 'mda-estetica-pista';
+const CLAVE_PISTA = 'estetica-facial-pista';
+const CLAVE_LLENA = 'estetica-facial-llena';
+const CLAVE_CERRADOS = 'estetica-facial-ojos-cerrados';
 const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // lo que suele preguntar alguien en consulta: solo salen los que encuentran algo en el catálogo
 const DUDAS = [
@@ -98,7 +120,12 @@ function retirarCaraVieja(): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './estetica.html',
   styleUrl: './estetica.css',
-  host: { '(keydown)': 'tecla($event)', '[class.aparte]': 'aparte()' },
+  host: {
+    '(keydown)': 'tecla($event)',
+    '(window:resize)': 'medirLlena()',
+    '[class.aparte]': 'aparte()',
+    '[class.llena]': 'llena()',
+  },
 })
 export class Estetica {
   /** llena la ventana y lleva la cabecera de quien la pone (se le da con los huecos «marca» y «acciones») */
@@ -112,6 +139,8 @@ export class Estetica {
   private readonly globo = viewChild.required<ElementRef<HTMLElement>>('globo');
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
   private readonly captura = viewChild.required(CapturaCara);
+  private readonly escenario = viewChild.required<ElementRef<HTMLElement>>('escenario');
+  private readonly anfitrion = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly destruir = inject(DestroyRef);
   private escena: EscenaCara | null = null;
 
@@ -151,13 +180,22 @@ export class Estetica {
   protected readonly caraPaciente = signal<Busto | null>(null);
   /** cómo se ve: con su piel, en arcilla (solo la forma) o, para comparar sin perderla, la cabeza de porcelana */
   protected readonly piel = signal<Piel>('piel');
-  protected readonly conPaciente = computed(() => !!this.caraPaciente() && this.piel() !== 'porcelana');
+  protected readonly conPaciente = computed(
+    () => !!this.caraPaciente() && this.piel() !== 'porcelana',
+  );
   protected readonly poniendoCara = signal(false);
   protected readonly avisoCara = signal('');
-  protected readonly aviso3d = computed(() => this.avisoCara() || this.espera() || (this.poniendoCara() ? 'Poniendo la cara…' : ''));
+  protected readonly aviso3d = computed(
+    () => this.avisoCara() || this.espera() || (this.poniendoCara() ? 'Poniendo la cara…' : ''),
+  );
   private colaCara: Promise<void> = Promise.resolve();
   /** la cara que ya está puesta en la escena */
   private enEscena: Busto | null = null;
+  /** en el móvil y la tableta, la cabeza a toda la pantalla (entre la cabecera y la barra de abajo) y la información escondida: se ve mejor la cara.
+   *  Es como se empieza; lo que se elija se recuerda. En el escritorio no cambia nada (hay sitio para todo) */
+  protected readonly llena = signal(leerLlena());
+  /** la cara del paciente con los ojos cerrados (cuando el ojo de la foto sale mal); se recuerda para cada cara */
+  protected readonly ojosCerrados = signal(false);
   /** en el móvil, la luz y la vista van en un panel que se abre */
   protected readonly ajustes = signal(false);
   /** cómo se maneja: solo hasta que se toca la cabeza por primera vez */
@@ -166,7 +204,14 @@ export class Estetica {
       ? 'Arrastra para girarla y toca una zona'
       : 'Arrastra para girarla, acerca con la rueda y pulsa una zona';
   private readonly sinTocar = signal(leerPista());
-  protected readonly conPista = computed(() => this.sinTocar() && !this.zona() && !this.caraPaciente() && this.estado() === 'listo' && !this.aviso3d());
+  protected readonly conPista = computed(
+    () =>
+      this.sinTocar() &&
+      !this.zona() &&
+      !this.caraPaciente() &&
+      this.estado() === 'listo' &&
+      !this.aviso3d(),
+  );
   protected readonly enPlan = computed(() => this.modo() === 'plan');
   protected readonly quieto =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -188,7 +233,9 @@ export class Estetica {
     return {};
   });
   /** las proporciones de la cabeza que se ve: lo que ocupa cada tercio del total */
-  protected readonly tercios = signal(repartoTercios([TERCIOS.trichion, TERCIOS.glabela, TERCIOS.subnasale, TERCIOS.menton]));
+  protected readonly tercios = signal(
+    repartoTercios([TERCIOS.trichion, TERCIOS.glabela, TERCIOS.subnasale, TERCIOS.menton]),
+  );
 
   constructor() {
     this.decir(retirarCaraVieja(), 12000);
@@ -228,6 +275,28 @@ export class Estetica {
       this.escena?.girar(gira);
     });
     effect(() => guardarGiroSolo(this.giroSolo()));
+    // cada cara, con los ojos como se dejaron la última vez
+    effect(() => {
+      const c = this.caraPaciente();
+      untracked(() => this.ojosCerrados.set(!!c && leerCerrados().includes(c.fecha)));
+    });
+    effect(() => {
+      const si = this.ojosCerrados();
+      untracked(() => {
+        if (this.escena && !this.escena.ojosCerrados(si)) return this.sinCerrar();
+        const c = this.caraPaciente();
+        if (c) guardarCerrados(c.fecha, si);
+      });
+    });
+    effect(() => {
+      const si = this.llena();
+      try {
+        localStorage.setItem(CLAVE_LLENA, si ? '1' : '0');
+      } catch {
+        /* sin almacenamiento: se empieza otra vez con la cara llena */
+      }
+      untracked(() => setTimeout(() => this.medirLlena()));
+    });
     // la cara del paciente sobre la cabeza (o la de porcelana)
     effect(() => {
       const c = this.conPaciente() ? this.caraPaciente() : null;
@@ -263,6 +332,7 @@ export class Estetica {
         this.escena?.liberar();
         this.escena = null;
       });
+      this.medirLlena();
       const canvas = this.lienzo().nativeElement;
       const estilo = getComputedStyle(canvas);
       Promise.all([
@@ -280,7 +350,8 @@ export class Estetica {
             globo: this.globo().nativeElement,
             alPasar: (id) => this.hover.set(id),
             alTocar: (id) => this.tocar(id),
-            alPunto: (g) => this.plan.anadir('punto', { puntos: g.pos, normales: g.nor, zona: g.zona }),
+            alPunto: (g) =>
+              this.plan.anadir('punto', { puntos: g.pos, normales: g.nor, zona: g.zona }),
             alTrazo: (t) => this.plan.anadir('linea', t),
             alBorrar: (id) => this.plan.borrar(id),
             alListo: () => this.estado.set('listo'),
@@ -299,6 +370,7 @@ export class Estetica {
             proporciones: this.modo() === 'proporciones',
           });
           if (this.sel()) escena.enfocar(this.sel());
+          escena.ojosCerrados(this.ojosCerrados());
           if (this.conPaciente()) this.ponerEnEscena(this.caraPaciente());
         })
         .catch((e: unknown) => {
@@ -317,10 +389,17 @@ export class Estetica {
       .then(() => escena.busto(c))
       .then(() => {
         this.enEscena = c;
+        if (c && this.ojosCerrados() && !escena.ojosCerrados(true)) this.sinCerrar();
         this.tercios.set(repartoTercios(escena.tercios()));
       })
       .catch(() => this.decir('No se pudo poner la cara del paciente.', 5000))
       .finally(() => this.poniendoCara.set(false));
+  }
+
+  /** en esta cara no se encuentra el hueco de los ojos: se quedan abiertos y se dice */
+  private sinCerrar(): void {
+    this.ojosCerrados.set(false);
+    this.decir('En esta cara no se pueden cerrar los ojos.', 5000);
   }
 
   /** un aviso sobre la cabeza, que se quita solo */
@@ -356,19 +435,55 @@ export class Estetica {
 
   /** en el móvil la cabeza queda arriba: al elegir algo desde abajo, se vuelve a ella */
   protected arriba(): void {
-    if (this.lienzo().nativeElement.getBoundingClientRect().top < -40 || scrollY > 200) scrollTo({ top: 0, behavior: this.quieto ? 'auto' : 'smooth' });
+    if (this.lienzo().nativeElement.getBoundingClientRect().top < -40 || scrollY > 200)
+      scrollTo({ top: 0, behavior: this.quieto ? 'auto' : 'smooth' });
+  }
+
+  /** lo que mide la cabeza a pantalla llena: desde donde empieza hasta la barra fija de abajo (la de los modos en la pantalla suelta, o la de
+   *  la app que la lleve dentro), con el alto real de la ventana. Con CSS solo no se puede: lo de arriba cambia según dónde esté la herramienta */
+  protected medirLlena(): void {
+    const esc = this.escenario()?.nativeElement;
+    if (!esc || typeof innerHeight === 'undefined') return;
+    const alto = visualViewport?.height ?? innerHeight;
+    const arriba = esc.getBoundingClientRect().top + scrollY;
+    let abajo = 0;
+    for (const b of document.querySelectorAll<HTMLElement>('.barra-movil, app-estetica .modos')) {
+      const r = b.getBoundingClientRect();
+      // (la de la app no es fija ella: lo es la caja que la envuelve)
+      const fija = getComputedStyle(b).position === 'fixed' || (b.parentElement && getComputedStyle(b.parentElement).position === 'fixed');
+      if (r.height && fija) abajo = Math.max(abajo, alto - r.top);
+    }
+    this.anfitrion.nativeElement.style.setProperty('--alto-llena', `${Math.max(300, Math.round(alto - arriba - abajo - 6))}px`);
+  }
+
+  /** sale de la cara llena y baja a la información (de la zona elegida, del modo o del plan) */
+  protected verInfo(): void {
+    this.llena.set(false);
+    setTimeout(() => this.panel()?.nativeElement.scrollIntoView({ behavior: this.quieto ? 'auto' : 'smooth', block: 'start' }), 60);
+  }
+
+  /** vuelve a la cara llena, arriba del todo */
+  protected soloCara(): void {
+    this.ajustes.set(false);
+    this.llena.set(true);
+    scrollTo({ top: 0, behavior: 'auto' });
   }
 
   abrirCaptura(): void {
     this.captura().abrir();
   }
 
-  /** la cara recién hecha: se ve de frente, se dice qué tiene de aproximado y se guarda */
-  protected async caraLista(c: Busto): Promise<void> {
+  /** otra vez una cara con las fotos que se guardaron con ella */
+  rehacerCara(f: FotosCara): void {
+    this.captura().rehacer(f);
+  }
+
+  /** la cara recién hecha: se ve de frente, se dice qué tiene de aproximado y se guarda (con sus fotos, si se han pedido) */
+  protected async caraLista({ busto: c, fotos }: CaraHecha): Promise<void> {
     this.ponerCara(c);
     this.decir(loAproximado(c), 9000);
     try {
-      await this.entorno.guardar(c, () => this.retratar(c));
+      await this.entorno.guardar(c, () => this.retratar(c), fotos);
     } catch (e) {
       this.decir((e as Error).message, 9000);
     }
@@ -376,7 +491,9 @@ export class Estetica {
 
   protected quitarCara(): void {
     this.ponerCara(null);
-    this.entorno.borrar?.().catch(() => this.decir('No se ha podido borrar la cara: inténtalo otra vez.', 6000));
+    this.entorno
+      .borrar?.()
+      .catch(() => this.decir('No se ha podido borrar la cara: inténtalo otra vez.', 6000));
   }
 
   /** tocar la cara: elige la zona (o la suelta si se toca fuera); cualquier toque para el recorrido */
@@ -483,7 +600,12 @@ export class Estetica {
 
   protected tecla(e: KeyboardEvent): void {
     if (e.key === 'Escape' && this.ajustes()) return this.ajustes.set(false);
-    if (this.enPlan() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement).closest('input, textarea')) {
+    if (
+      this.enPlan() &&
+      (e.ctrlKey || e.metaKey) &&
+      e.key.toLowerCase() === 'z' &&
+      !(e.target as HTMLElement).closest('input, textarea')
+    ) {
       this.plan.deshacer();
       e.preventDefault();
       return;
@@ -532,6 +654,34 @@ export class Estetica {
 
   protected puntos(n: Intensidad): number[] {
     return [1, 2, 3].map((i) => (i <= n ? 1 : 0));
+  }
+}
+
+/** las caras (por la hora en que se hicieron) que se miran con los ojos cerrados */
+function leerCerrados(): string[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(CLAVE_CERRADOS) ?? '[]');
+    return Array.isArray(x) ? x.filter((f) => typeof f === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarCerrados(fecha: string, si: boolean): void {
+  const l = leerCerrados().filter((f) => f !== fecha);
+  if (si) l.push(fecha);
+  try {
+    localStorage.setItem(CLAVE_CERRADOS, JSON.stringify(l.slice(-300)));
+  } catch {
+    /* sin almacenamiento: vale para esta vez */
+  }
+}
+
+function leerLlena(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_LLENA) !== '0';
+  } catch {
+    return true;
   }
 }
 

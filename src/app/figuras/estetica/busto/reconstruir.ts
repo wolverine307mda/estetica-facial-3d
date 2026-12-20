@@ -7,6 +7,7 @@ import { camaraDe, prepararMapas, type FotoLista } from './mapas';
 import { malla } from './forma';
 import { moldear } from './moldear';
 import { hacerMechones, type Mechones } from './mechones';
+import { medir, type Medidas } from './medidas';
 import { medirMelena, sombraDeMelena, type Melena } from './melena';
 import { centroOjo, luzOjo, medirOjos, type OjoMedido } from './ojos';
 import { afinarParpados, ARRIBA, cantos, COMISURAS } from './parpados';
@@ -46,6 +47,8 @@ export interface Hecho {
   giros: number[];
   /** milímetros */
   error: number;
+  /** lo que se mide de esta cabeza para comparar versiones (medidas.ts) */
+  medidas: Medidas;
   encaje: Encaje;
   /** la malla sin subdividir, ya moldeada */
   base: Float32Array;
@@ -144,11 +147,12 @@ export function reconstruir(b: Base, tomas: FotoBusto[], op: OpcionesReconstruir
   avisa(0.95, 'Poniendo los ojos');
   const ojos = medirOjos(b, F.coefs, base, { camara: F.camaras[frente], uv: fotos[frente].uv, foto: fotos[frente].foto });
   for (const o of ojos) o.luz = luzOjo(o, pos, S.tri);
+  const medidas = medir(b, base, ojos, { pos, tri: S.tri, ignorar: Float32Array.from(boca, (x, v) => Math.max(x, cuencas[v], filo[v])), pelo: hay }, fotos[frente].uv, malla(b, F.coefs));
 
   // los pelos sueltos. El filo de los párpados, por los mismos puntos con los que se ha colocado
   const punto = (i: number): number[] => [0, 1, 2].map((q) => [0, 1, 2].reduce((a, w) => a + b.puntosB[i * 3 + w] * base[b.puntosV[i * 3 + w] * 3 + q], 0));
   const mechones = hacerMechones({
-    pos, nor, idx: S.tri, canon, uv: uvF, idxUv: SU.tri, hay, alto, melena, peinado: op.peinado, lisa: m.lisa, barba: barba.map((x, v) => Math.max(x, piel.seguida[v])), ceja: de(P.ceja), oreja, luz, piel, fotos: fotos.map((f, k) => ({ foto: f.foto, camara: F.camaras[k] })),
+    pos, nor, idx: S.tri, canon, uv: uvF, idxUv: SU.tri, hay, alto, melena, peinado: op.peinado, lisa: m.lisa, barba: barba.map((x, v) => Math.max(x, piel.seguida[v])), ceja: de(P.ceja), puntas: pelo.punta && pelo.tope ? { fuerza: pelo.punta, tope: pelo.tope } : undefined, oreja, luz, piel, fotos: fotos.map((f, k) => ({ foto: f.foto, camara: F.camaras[k], uv: f.uv })),
     // el ojo 0 es el izquierdo de la persona, que en las listas de párpados va el segundo
     ojos: ojos.map((o, k) => {
       const l = 1 - k, [fuera, dentro] = COMISURAS[l].map(punto);
@@ -185,7 +189,7 @@ export function reconstruir(b: Base, tomas: FotoBusto[], op: OpcionesReconstruir
   return {
     pos: toma(pos, 3), nor: toma(nor, 3), uv: toma(uvF, 2, deUv), idx, canon: toma(canon, 3), canonN: toma(canonN, 3), pelo: toma(hay, 1), barba: toma(barba, 1), luz: toma(luz, 1), fin: toma(fin, 1),
     lado: piel.lado, color: piel.color, normal, ojos, mechones, giros: F.camaras.map((c: Camara) => Math.round(angulos(c).giro)),
-    error: MM * (F.siluetas.reduce((a, x) => a + x, 0) / Math.max(1, F.siluetas.length)), encaje: F, base,
+    error: MM * (F.siluetas.reduce((a, x) => a + x, 0) / Math.max(1, F.siluetas.length)), medidas, encaje: F, base,
   };
 }
 

@@ -18,6 +18,7 @@
           <li>Ojos abiertos mirando al frente de la cara, boca cerrada y sin gafas. Si el pelo tapa las orejas, mejor por detrás de ellas.</li>
           <li>Que gire la cabeza, no la cámara: unos 60° a cada lado. Al final, barbilla arriba, para ver la papada.</li>
           <li>Que entren la cabeza entera y el cuello. Las fotos, todas con la misma cámara y sin recortar.</li>
+          <li>Con la cámara, el óvalo se pone <strong>verde</strong> cuando la cara está bien puesta y solo entonces guarda fotos (te avisa de cada una); en <strong>rojo</strong> dice qué falta.</li>
         </ul>
         <fieldset class="peinado">
           <legend>El pelo</legend>
@@ -51,6 +52,12 @@
           <input type="checkbox" [checked]="espejo()" (change)="espejo.set($any($event.target).checked)" />
           <span>Lo que voy a subir son selfies en espejo (los letreros salen al revés)</span>
         </label>
+        @if (entorno.fotos) {
+          <label class="espejo">
+            <input type="checkbox" [checked]="conFotos()" (change)="conFotos.set($any($event.target).checked)" aria-describedby="captura-fotos" />
+            <span>Guardar también las fotos con la cara<small id="captura-fotos">{{ entorno.fotos }}</small></span>
+          </label>
+        }
         <p class="privado">{{ entorno.privacidad }} La primera vez se descargan unos 30 MB: la cabeza de partida y los modelos de MediaPipe, de Google.</p>
         <button type="button" class="enlace" (click)="ejemplo()">¿Sin paciente a mano? Prueba con una cabeza de ejemplo</button>
         @if (actual(); as a) {
@@ -68,10 +75,24 @@
       <div class="cuerpo centro" role="status"><span class="girando" aria-hidden="true"></span>{{ mensaje() }}</div>
     }
     @case ('camara') {
-      <div class="visor" [class.espejo]="frontal()">
+      <div class="visor" [class.espejo]="frontal()" [class.bien]="color() === 'bien'" [class.mal]="color() === 'mal'" [class.quieto]="quieto()">
         <video #video playsinline muted autoplay></video>
         <canvas #capa></canvas>
         <div class="ovalo" aria-hidden="true"></div>
+        @if (flecha(); as f) {
+          <svg [class]="'flecha ' + f" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        }
+        @for (x of [disparos()]; track x) {
+          @if (x) {
+            <div class="destello" aria-hidden="true"></div>
+          }
+        }
+        @if (aviso(); as a) {
+          <div class="aviso-foto" role="status">
+            <img [src]="a.foto" alt="" width="44" height="44" />
+            <span><strong>Foto {{ a.n }} de 10</strong>{{ a.texto }}</span>
+          </div>
+        }
         <ol class="arco" aria-label="Ángulos capturados">
           @for (c of arco(); track c.k) {
             <li [class.lleno]="c.lleno"><span class="vh">{{ c.lleno ? 'capturado' : 'falta' }}</span></li>
@@ -82,7 +103,7 @@
           </li>
         </ol>
       </div>
-      <p class="indicacion" role="status" aria-live="polite">{{ indicacion() }}</p>
+      <p class="indicacion" [class.bien]="color() === 'bien'" [class.mal]="color() === 'mal'" role="status" aria-live="polite">{{ indicacion() }}</p>
       <div class="acciones">
         <button type="button" (click)="cambiarCamara()">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">

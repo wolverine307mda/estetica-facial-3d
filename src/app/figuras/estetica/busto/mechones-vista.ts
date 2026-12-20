@@ -14,6 +14,8 @@ export interface VistaMechones {
   pixel(alto: number, fov: number): void;
   /** qué parte de los pelos se dibuja (0–1): en un equipo flojo, menos */
   parte(x: number): void;
+  /** otras curvas para los mismos pelos (las pestañas con los ojos cerrados) */
+  curvas(c: Float32Array): void;
   liberar(): void;
 }
 
@@ -145,6 +147,10 @@ export function montarMechones(T: Tres, m: Mechones, propias: Record<string, { v
     },
     parte(x) {
       uParte.value = x;
+    },
+    curvas(c) {
+      curva.array = c;
+      curva.needsUpdate = true;
     },
     liberar() {
       geo.dispose();

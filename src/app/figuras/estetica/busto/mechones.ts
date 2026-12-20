@@ -1,6 +1,6 @@
 import { lejosDe, trozos } from './camino';
-import { centro, type Camara } from './camara';
-import type { Melena } from './melena';
+import { centro, type Camara, masDeFrente, proyectar } from './camara';
+import { alturaDe, ejeZ, FILAS, GIROS, type Melena } from './melena';
 import { buscarNudo, conSuerte, peinarMelena, peinarRecogido, type Peinado } from './peinado';
 import { vecindad, type Piel, type Pixeles } from './piel';
 
@@ -44,7 +44,7 @@ export interface DatosMechones {
   /** por vértice, 0–1: piel lisa (sin barba, cejas, labios ni pelo): con ella se compara la barba */
   lisa: ArrayLike<number>;
   piel: Piel;
-  fotos: { camara: Camara; foto: Pixeles }[];
+  fotos: { camara: Camara; foto: Pixeles; /** los puntos de MediaPipe en píxeles de la foto */ uv?: ArrayLike<number> }[];
   /** por ojo: el filo del párpado de arriba, de la comisura de fuera a la de dentro, y el centro del globo */
   ojos: { arriba: number[][]; centro: number[] }[];
   /** el pelo que cae por debajo de la cabeza, si lo lleva largo y suelto */
@@ -53,6 +53,8 @@ export interface DatosMechones {
   peinado?: Peinado;
   /** cuántos pelos en total, como mucho */
   tope?: number;
+  /** pelo de punta: hasta dónde llegan las puntas y cuánto (0–1); si no, sin puntas */
+  puntas?: { fuerza: number; tope: number };
 }
 
 /** Un mechón: dónde nace, dónde acaba, cuánto se tuerce, cuánto brilla y cuánto se levanta. */
@@ -202,11 +204,104 @@ export function hacerMechones(D: DatosMechones): Mechones {
   };
   const clara = deQue((v) => hay[v] < 0.05 && D.barba[v] < 0.05 && D.ceja[v] < 0.05 && pos[v * 3 + 2] > 0.2, 0.5) ?? [190, 140, 115];
   const lPiel = luma(...clara);
+  // dónde están las cejas de esta persona: las del molde van siempre en el mismo sitio, pero con las cejas subidas o el ceño fruncido la foto las pone
+  // varios centímetros más arriba o más abajo, y el pelo sembrado en el molde quedaría suelto sobre la piel. Se buscan en la foto de más de frente: una
+  // banda ancha alrededor de los puntos de MediaPipe de la ceja (que van por el borde, no por el pelo) y, dentro de ella, lo que en la foto es oscuro
+  let deCejaFoto: [number, number, number] | null = null;
+  const mCeja = ((): Float32Array<ArrayBuffer> => {
+    const k = masDeFrente(D.fotos.map((f) => f.camara)), { camara: c, uv, foto } = D.fotos[k];
+    const molde = Float32Array.from({ length: nv }, (_, v) => D.ceja[v]);
+    if (!uv) return molde;
+    const cadenas = [[[46, 70], [53, 63], [52, 105], [65, 66], [55, 107]], [[276, 300], [283, 293], [282, 334], [295, 296], [285, 336]]];
+    const tramos: { a: number[]; b: number[]; ha: number; hb: number }[] = [];
+    for (const cad of cadenas) {
+      const cs = cad.map(([i, j]) => ({ m: [(uv[i * 2] + uv[j * 2]) / 2, (uv[i * 2 + 1] + uv[j * 2 + 1]) / 2], h: Math.max(4, Math.hypot(uv[i * 2] - uv[j * 2], uv[i * 2 + 1] - uv[j * 2 + 1]) / 2) }));
+      for (let i = 0; i + 1 < cs.length; i++) tramos.push({ a: cs[i].m, b: cs[i + 1].m, ha: cs[i].h, hb: cs[i + 1].h });
+    }
+    // el pixel más oscuro de un cuadrito de 9×9 alrededor: un pelo de la ceja ocupa uno o dos píxeles, y el vértice cae al lado
+    const oscuro = (u: number, h: number): [number, number, number, number] => {
+      let mejor: [number, number, number, number] = [1e9, 0, 0, 0];
+      for (let j = -4; j <= 4; j += 2) for (let i = -4; i <= 4; i += 2) {
+        const x = Math.max(0, Math.min(foto.width - 1, Math.round(u) + i)), y = Math.max(0, Math.min(foto.height - 1, Math.round(h) + j)), o = (y * foto.width + x) * 4;
+        const l = luma(foto.data[o], foto.data[o + 1], foto.data[o + 2]);
+        if (l < mejor[0]) mejor = [l, foto.data[o], foto.data[o + 1], foto.data[o + 2]];
+      }
+      return mejor;
+    };
+    const banda = new Float32Array(nv), osc = new Float32Array(nv), rgb = new Float32Array(nv * 3), piel: number[] = [];
+    for (let v = 0; v < nv; v++) {
+      if (D.piel.ven[k][v] < 0.35) continue;
+      const [pu, pv] = proyectar(c, pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+      let w = 0;
+      for (const { a, b, ha, hb } of tramos) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((pu - a[0]) * dx + (pv - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        const d = Math.hypot(pu - a[0] - t * dx, pv - a[1] - t * dy), h = ha + (hb - ha) * t;
+        w = Math.max(w, suave(h * 2.7, h * 1.7, d));
+      }
+      if (w < 0.05) continue;
+      banda[v] = w;
+      const o = oscuro(pu, pv);
+      osc[v] = o[0];
+      rgb[v * 3] = o[1]; rgb[v * 3 + 1] = o[2]; rgb[v * 3 + 2] = o[3];
+      if (w > 0.3) piel.push(o[0]);
+    }
+    if (piel.length < 60) return molde;
+    // la piel de alrededor, para saber cuánto es «oscuro» en esta foto: el tramo medio de lo que hay en la banda
+    piel.sort((p, q) => p - q);
+    const clara = piel[Math.floor(piel.length * 0.8)];
+    const sal = new Float32Array(nv);
+    let area = 0;
+    const muestras: number[][] = [];
+    for (let v = 0; v < nv; v++) {
+      if (!banda[v]) continue;
+      sal[v] = banda[v] * suave(clara * 0.85, clara * 0.6, osc[v]);
+      area += sal[v];
+      if (sal[v] > 0.5) muestras.push([osc[v], rgb[v * 3], rgb[v * 3 + 1], rgb[v * 3 + 2]]);
+    }
+    if (area < 30 || muestras.length < 20) return molde;
+    // el color de los pelos: lo más oscuro de lo que se ha encontrado
+    muestras.sort((p, q) => p[0] - q[0]);
+    // los que de verdad son pelo (tan oscuros como para contar entero), no una posición fija entre los más oscuros: en unas cejas la mitad de lo hallado es piel y en otras casi nada
+    const oscuros = muestras.filter((e) => e[0] <= clara * 0.62);
+    const t = oscuros.length >= 8 ? oscuros : muestras.slice(0, Math.max(8, Math.floor(muestras.length * 0.3)));
+    const m = [1, 2, 3].map((q) => t.reduce((x, e) => x + e[q], 0) / t.length), g = luma(m[0], m[1], m[2]);
+    // el píxel más oscuro suele ser sombra de piel, rojiza: el pelo de la ceja es más neutro
+    deCejaFoto = m.map((x) => g + 0.55 * (x - g)) as [number, number, number];
+    return sal;
+  })();
   const deCeja = deQue((v) => D.ceja[v] > 0.7, 0.2) ?? [52, 38, 30];
-  const deCabeza = deQue((v) => hay[v] > 0.85, 0.3) ?? deCeja;
+  const lOscura = luma(...deCeja);
+  // el color del pelo, de los píxeles de las fotos y no del atlas: el atlas mezcla fotos y piel entre pelos y lo lleva hacia un pardo que no es (un pelo
+  // negro y canoso salía castaño). Se toman los vértices de pelo seguro, vistos de frente o casi, y de sus píxeles el tramo oscuro, sin las canas ni el fondo
+  const deCabezaFoto = ((): [number, number, number] | null => {
+    const l: number[][] = [];
+    D.fotos.forEach(({ camara: c, uv, foto }, k) => {
+      if (!uv) return;
+      for (let v = 0; v < nv; v += 2) {
+        if (hay[v] < 0.9 || D.piel.ven[k][v] < 0.5 || pos[v * 3 + 1] < 0.3) continue;
+        const [pu, pv] = proyectar(c, pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+        const x = Math.round(pu), y = Math.round(pv);
+        if (x < 0 || y < 0 || x >= foto.width || y >= foto.height) continue;
+        const o = (y * foto.width + x) * 4;
+        l.push([luma(foto.data[o], foto.data[o + 1], foto.data[o + 2]), foto.data[o], foto.data[o + 1], foto.data[o + 2]]);
+      }
+    });
+    if (l.length < 300) return null;
+    l.sort((p, q) => p[0] - q[0]);
+    const t = l.slice(Math.floor(l.length * 0.12), Math.ceil(l.length * 0.5));
+    const m = [1, 2, 3].map((q) => t.reduce((x, e) => x + e[q], 0) / t.length), g = luma(m[0], m[1], m[2]);
+    // la sombra y la piel entre pelos tiran a rojizo: el pelo es más neutro
+    return m.map((x) => g + 0.7 * (x - g)) as [number, number, number];
+  })();
+  const deCabeza = deCabezaFoto ?? deQue((v) => hay[v] > 0.85, 0.3) ?? [52, 38, 30];
+  // ¿es pelo o piel? La piel es roja (R muy por encima de G) y el pelo no: gris, castaño oscuro, rubio… Con cejas canosas sobre piel rojiza lo único que
+  // las delata es eso: ni son mucho más oscuras que una sombra, ni de lejos
+  const rojez = (v: number): number => (tono[v * 3] - tono[v * 3 + 1]) / Math.max(30, luma(tono[v * 3], tono[v * 3 + 1], tono[v * 3 + 2]));
+  const rojezPiel = Math.max(0.1, (clara[0] - clara[1]) / Math.max(30, lPiel));
+  const neutra = (v: number): number => Math.max(0, Math.min(1, 1 - rojez(v) / rojezPiel));
+  // cuánto pelo hay: lo que se aparta de la piel hacia el color de las cejas, en oscuridad o en rojez
+  const pelada = (v: number): number => Math.max((lPiel - luma(tono[v * 3], tono[v * 3 + 1], tono[v * 3 + 2])) / Math.max(25, lPiel - lOscura), 0.9 * neutra(v));
   const lCeja = luma(...deCeja);
-  // cuánto pelo hay: lo que se aparta de la piel hacia el color de las cejas
-  const pelada = (v: number): number => (lPiel - luma(tono[v * 3], tono[v * 3 + 1], tono[v * 3 + 2])) / Math.max(25, lPiel - lCeja);
   // en la barba se compara con la piel lisa que tiene cerca: con la luz de un lado, media cara queda más oscura que la otra y parecería tenerla. Y lo
   // que mira al suelo, debajo de la mandíbula, siempre está en sombra
   const lisas: number[] = [];
@@ -229,7 +324,7 @@ export function hacerMechones(D: DatosMechones): Mechones {
   for (let v = 0; v < nv; v++) {
     // a la sombra la piel también se oscurece: donde no llega luz hace falta más
     cara[v] = D.barba[v] * suave(0.34, 0.72, barbuda[v] * (0.55 + 0.45 * suave(0.1, 0.5, D.luz[v])));
-    cejas[v] = D.ceja[v] * suave(0.5, 0.85, pelada(v));
+    cejas[v] = deCejaFoto ? mCeja[v] : mCeja[v] * suave(0.5, 0.85, pelada(v));
     // donde no lo enseña ninguna foto, como si lo fuera
     const t = (lPiel - luma(tono[v * 3], tono[v * 3 + 1], tono[v * 3 + 2])) / Math.max(25, lPiel - lCabeza);
     tupido[v] = 1 - vistoUv[v] * (1 - suave(0.5, 0.95, t));
@@ -290,7 +385,10 @@ export function hacerMechones(D: DatosMechones): Mechones {
   for (let q = 0; q < 3; q++) C[q] = nC ? C[q] / nC : [0, 0.35, -0.15][q];
   C[0] = 0;
   // —— ¿corto o recogido? Tirante hacia atrás, los pelos van en paralelo mucho trecho ——
-  const recogido = !D.melena && (D.peinado === 'recogido' || (!D.peinado && paralelo(D, nor) > 0.46));
+  // (y con algo que recoger: un rapado al uno también va en paralelo, y le salía una coleta. Medido: rapado, 4 mm de alto; corto, 28; con moño, 60)
+  let abulta = 0;
+  for (let v = 0; v < nv; v++) if (hay[v] > 0.5) abulta = Math.max(abulta, alto[v]);
+  const recogido = !D.melena && (D.peinado === 'recogido' || (!D.peinado && abulta > 0.08 && paralelo(D, nor) > 0.46));
   const nudo = recogido ? buscarNudo(pos, hay, alto) : null, K = nudo && [0, 1, 2].map((q) => pos[nudo.v * 3 + q]);
   let T = new Float32Array(nv * 6); // xx, xy, xz, yy, yz, zz
   const suma = (t: Float32Array, v: number, d: number[], w: number): void => {
@@ -305,10 +403,33 @@ export function hacerMechones(D: DatosMechones): Mechones {
     t[v * 6 + 5] += w * c * c;
   };
   const peludo = (v: number): number => Math.max(hay[v], cara[v], cejas[v], rapado[v]);
+  // lo ordenado que va el pelo que cae a los lados (0–1): liso, los trazos corren todos a una; rizado u ondulado, cada trocito va a su aire
+  let orden = 0, ordenPeso = 0;
   D.fotos.forEach(({ camara: c, foto }, k) => {
     const P = centro(c);
     const J = estructura(foto, (0.016 * c.f) / Math.hypot(P[0], P[1] - 0.15, P[2] - 0.3));
     const { R, t, f, u0, v0 } = c;
+    const M = D.melena;
+    if (M)
+      for (let fi = 0; fi < FILAS; fi++) {
+        const y = alturaDe(fi);
+        if (y > 0.15 || y < -0.6) continue;
+        for (let g = 0; g < GIROS; g++) {
+          const o = fi * GIROS + g, a = ((g + 0.5) / GIROS) * 2 * Math.PI, dx = Math.sin(a), dz = Math.cos(a);
+          // a los lados y por encima de las puntas: delante está la cara y detrás casi nunca se ve bien
+          if (Math.abs(dx) < 0.6 || M.hay[o] < 0.6 || y < M.fin[g] + 0.06) continue;
+          const r = 0.5 * (M.dentro[o] + M.fuera[o]), x = r * dx, z = ejeZ(y) + r * dz;
+          const d = R[6] * x + R[7] * y + R[8] * z + t[2];
+          const u = Math.round((f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d + u0), h = Math.round((f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d + v0);
+          if (u < 2 || h < 2 || u >= foto.width - 2 || h >= foto.height - 2) continue;
+          const V = [x - P[0], y - P[1], z - P[2]], mira = -(V[0] * dx + V[2] * dz) / Math.hypot(V[0], V[1], V[2]);
+          if (mira < 0.35) continue;
+          const q = (h * foto.width + u) * 3, A = J[q], B = J[q + 1], E = J[q + 2];
+          if (A + E < 0.05) continue;
+          orden += mira * (Math.hypot(A - E, 2 * B) / (A + E + 1e-3));
+          ordenPeso += mira;
+        }
+      }
     for (let v = 0; v < nv; v++) {
       const w = piel.ven[k][v];
       if (w < 0.1 || peludo(v) < 0.15) continue;
@@ -331,6 +452,8 @@ export function hacerMechones(D: DatosMechones): Mechones {
       suma(T, v, plano.map((q, i) => q + s * Z[i]), w * suave(0.05, 0.5, coh) * 1.6);
     }
   });
+  // (medido: una melena ondulada da 0,51; el pelo liso pasa de 0,6. Con pocas muestras no se dice nada)
+  const rizo = ordenPeso > 6 ? suave(0.62, 0.42, orden / ordenPeso) : 0;
   for (let it = 0; it < 5; it++) {
     const s = new Float32Array(nv * 6);
     for (let v = 0; v < nv; v++) {
@@ -448,7 +571,28 @@ export function hacerMechones(D: DatosMechones): Mechones {
       }
       if (que === 'barba') return { largo: 0.01 + 0.027 * cara[v] ** 2, sube: 0.0025 + 0.0075 * cara[v] ** 2, grueso: 0.00085 };
       if (que === 'rapado') return { largo: 0.013 + 0.012 * rapado[v], sube: 0.0024, grueso: 0.0005 };
-      return { largo: 0.03, sube: 0.004, grueso: 0.0006 };
+      return { largo: 0.034, sube: 0.004, grueso: 0.0009 }; // la ceja es una masa oscura: pelos más gruesos y juntos, o con la foto reducida no se ven
+    };
+    // pelo de punta: unas cuantas puntas repartidas por lo alto de la cabeza, cada una con su altura y su inclinación; los pelos de alrededor se
+    // van hacia ella, y así en vez de un casquete salen mechones levantados como en las fotos
+    const puntas: { p: number[]; d: number[]; h: number }[] = [];
+    if (que === 'pelo' && D.puntas && D.puntas.fuerza > 0.05 && !D.melena && !nudo) {
+      for (let i = 0; i < 6000 && puntas.length < 80; i++) {
+        const { p, v } = nace();
+        if (hay[v] < 0.85 || r() > suave(C[1] - 0.3, C[1] - 0.12, p[1])) continue;
+        const fuera = [p[0] - C[0], 0, p[2] - C[2]], lf = Math.hypot(...fuera) || 1;
+        const d = [0, 1, 2].map((k) => 0.4 * nor[v * 3 + k] + (k === 1 ? 0.9 : 0) + 0.45 * fuera[k] / lf + (k === 1 ? 0 : (r() - 0.5) * 0.5));
+        const l = Math.hypot(...d) || 1;
+        puntas.push({ p, d: d.map((x) => x / l), h: Math.max(0, D.puntas.tope - alto[v]) * (0.3 + 0.7 * r() ** 1.2) * D.puntas.fuerza * 1.5 });
+      }
+    }
+    const haciaPunta = (p: number[]): { w: number; d: number[]; h: number } | null => {
+      let mejor: { p: number[]; d: number[]; h: number } | null = null, m = 0.07 * 0.07;
+      for (const e of puntas) {
+        const dd = (e.p[0] - p[0]) ** 2 + (e.p[1] - p[1]) ** 2 + (e.p[2] - p[2]) ** 2;
+        if (dd < m) [mejor, m] = [e, dd];
+      }
+      return mejor ? { w: suave(0.07, 0.015, Math.sqrt(m)), d: mejor.d, h: mejor.h } : null;
     };
     // hasta dónde llega el pelo en las fotos: las puntas no pasan de ahí
     const mancha = que === 'pelo' ? hay : que === 'barba' ? cara : que === 'rapado' ? rapado : cejas;
@@ -498,7 +642,7 @@ export function hacerMechones(D: DatosMechones): Mechones {
         }
       return mejor;
     };
-    const suyo = que === 'pelo' || que === 'rapado' ? deCabeza : deCeja;
+    const suyo = que === 'pelo' || que === 'rapado' ? deCabeza : que === 'ceja' ? deCejaFoto ?? deCeja : deCeja;
     const lSuyo = luma(...suyo);
     for (let i = 0; i < n; i++) {
       const { p, v } = nace();
@@ -523,6 +667,13 @@ export function hacerMechones(D: DatosMechones): Mechones {
           medio[k] += 0.3 * tira;
         }
       }
+      if (puntas.length) {
+        const e = haciaPunta(p);
+        if (e) for (let k = 0; k < 3; k++) {
+          c[k] += e.w * e.h * e.d[k];
+          medio[k] += 0.45 * e.w * e.h * e.d[k];
+        }
+      }
       const b = [0, 1, 2].map((k) => 2 * medio[k] - 0.5 * (a[k] + c[k]));
       curva.push(...a, ...b, ...c);
       normal.push(...[0, 1, 2].map((k) => Math.round(127 * Math.max(-1, Math.min(1, nor[n1 + k])))));
@@ -531,6 +682,11 @@ export function hacerMechones(D: DatosMechones): Mechones {
       // el color: el de la foto en ese sitio si ahí es pelo; si lo que se ve es piel entre pelos, el del pelo de esta persona
       const luzG = (g?.luz ?? 1) * (0.65 + 0.7 * r());
       const pinta = (u: number, oscuro: number): void => {
+        // la ceja, del color que tiene en la foto: el atlas, con los pelos tan finos, la lava hacia la piel
+        if (que === 'ceja') {
+          for (let e = 0; e < 3; e++) color.push(Math.max(0, Math.min(255, suyo[e] * luzG * (oscuro > 1 ? 1.05 : 0.9))));
+          return;
+        }
         const l = luma(tono[u * 3], tono[u * 3 + 1], tono[u * 3 + 2]);
         // uno rapado es tan corto que se ve medio mezclado con la piel
         const k = que === 'rapado' ? 0.62 : 1 - suave(lSuyo * 1.15, lSuyo * 1.15 + 0.2 * Math.max(30, lPiel - lSuyo), l);
@@ -548,14 +704,14 @@ export function hacerMechones(D: DatosMechones): Mechones {
     const f = suave(0.2, 0.35, D.canon[v * 3 + 2]);
     return suave(0.25 + 0.25 * f, 0.8 + 0.12 * f, hay[v]);
   };
-  if (D.melena) peinarMelena({ pos, nor, ini, vec, hay, dir, tono, suyo: deCabeza, melena: D.melena, nace: sembrador(dondePelo).nace, pega, azar: r }, { curva, normal, color, ancho, tramo });
+  if (D.melena) peinarMelena({ pos, nor, ini, vec, hay, dir, tono, suyo: deCabeza, melena: D.melena, rizo, nace: sembrador(dondePelo).nace, pega, azar: r }, { curva, normal, color, ancho, tramo });
   else if (nudo) {
     const borde = (v: number): number => suave(0.25, 0.45, hay[v]) * suave(0.95, 0.7, hay[v]) * suave(0.1, 0.25, pos[v * 3 + 1]);
     peinarRecogido({ pos, nor, ini, vec, hay, dir, tono, suyo: deCabeza, nace: sembrador(dondePelo).nace, borde: sembrador(borde).nace, pega, azar: r, nudo: nudo.v, mono: D.peinado === 'recogido' }, { curva, normal, color, ancho, tramo });
   } else siembra('pelo', dondePelo, 22000, Math.round(tope * 0.62));
   siembra('barba', (v) => cara[v], 30000, Math.round(tope * 0.3));
   if (!D.melena && !nudo) siembra('rapado', (v) => rapado[v], 42000, Math.round(tope * 0.16));
-  siembra('ceja', (v) => cejas[v], 34000, Math.round(tope * 0.05));
+  siembra('ceja', (v) => cejas[v], 75000, Math.round(tope * 0.12));
 
   // —— las pestañas ——
   for (const o of D.ojos) {

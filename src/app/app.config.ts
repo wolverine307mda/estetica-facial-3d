@@ -1,3 +1,4 @@
+import { provideHttpClient, withFetch } from '@angular/common/http';
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter, withHashLocation } from '@angular/router';
 import { Estetica } from './figuras/estetica/estetica';
@@ -7,6 +8,7 @@ import { Estetica } from './figuras/estetica/estetica';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
+    provideHttpClient(withFetch()), // la captura lo pide para subir las fotos a un servidor propio; de serie no hay ninguno (entorno.ts) y no se usa
     provideRouter(
       [
         { path: '', component: Estetica },

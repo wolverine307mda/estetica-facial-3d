@@ -28,7 +28,10 @@ export interface Detector {
 }
 
 /** «foto» para imágenes sueltas; «video» para la cámara o un vídeo (sigue la cara de un fotograma al siguiente, más rápido y estable) */
-export async function crearDetector(modo: 'foto' | 'video', soloProcesador = false): Promise<Detector> {
+export async function crearDetector(
+  modo: 'foto' | 'video',
+  soloProcesador = false,
+): Promise<Detector> {
   const mp = await import('@mediapipe/tasks-vision');
   const archivos = await mp.FilesetResolver.forVisionTasks(new URL('mediapipe', document.baseURI).href);
   const opciones = (delegate: 'GPU' | 'CPU') => ({
@@ -38,9 +41,10 @@ export async function crearDetector(modo: 'foto' | 'video', soloProcesador = fal
     outputFacialTransformationMatrixes: true,
   });
   // en la tarjeta gráfica si se puede; si no (sin WebGL2), en el procesador
-  const fl: FaceLandmarker = await mp.FaceLandmarker.createFromOptions(archivos, opciones(soloProcesador ? 'CPU' : 'GPU')).catch(() =>
-    mp.FaceLandmarker.createFromOptions(archivos, opciones('CPU')),
-  );
+  const fl: FaceLandmarker = await mp.FaceLandmarker.createFromOptions(
+    archivos,
+    opciones(soloProcesador ? 'CPU' : 'GPU'),
+  ).catch(() => mp.FaceLandmarker.createFromOptions(archivos, opciones('CPU')));
   let ultimo = -1;
   return {
     detectar(img, ancho, alto, t) {
@@ -83,13 +87,25 @@ export function escalar(d: Deteccion, ancho: number, alto: number): Deteccion {
 
 /** Cuánto están abiertos los ojos (alto entre ancho, medidos en 3D para que girar la cara no cuente), el que más. */
 export function apertura(d: Deteccion): number {
-  const largo = (a: number, b: number): number => Math.hypot(d.uv[a * 2] - d.uv[b * 2], d.uv[a * 2 + 1] - d.uv[b * 2 + 1], d.z[a] - d.z[b]);
+  const largo = (a: number, b: number): number =>
+    Math.hypot(d.uv[a * 2] - d.uv[b * 2], d.uv[a * 2 + 1] - d.uv[b * 2 + 1], d.z[a] - d.z[b]);
   return Math.max(largo(159, 145) / largo(33, 133), largo(386, 374) / largo(263, 362));
 }
 
 /** Cuánto detalle hay en los ojos y la nariz (varianza del laplaciano en grises), de 0 a 1 aprox.: las fotos movidas o desenfocadas, abajo. */
 export function nitidez(img: CanvasImageSource, d: Deteccion): number {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  return medirCara(img, d).nitidez;
+}
+
+/**
+ * La nitidez (como nitidez()) y la luz: lo claro que es lo más claro de ojos y nariz (el 5 % más claro, que es el blanco de los ojos y los
+ * brillos). Lo más claro y no la media: una piel oscura con buena luz da una media baja, pero el blanco de los ojos sigue siendo blanco.
+ */
+export function medirCara(img: CanvasImageSource, d: Deteccion): { nitidez: number; luz: number } {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
   // las comisuras de los ojos, las cejas y la punta de la nariz
   for (const i of [33, 133, 362, 263, 105, 334, 4]) {
     x0 = Math.min(x0, d.uv[i * 2]);
@@ -102,12 +118,24 @@ export function nitidez(img: CanvasImageSource, d: Deteccion): number {
   lienzoNitidez.width = lienzoNitidez.height = L;
   const g = lienzoNitidez.getContext('2d', { willReadFrequently: true });
   const lado = Math.max(x1 - x0, y1 - y0);
-  if (!g || !(lado > 4)) return 0;
+  if (!g || !(lado > 4)) return { nitidez: 0, luz: 0 };
   g.drawImage(img, (x0 + x1 - lado) / 2, (y0 + y1 - lado) / 2, lado, lado, 0, 0, L, L);
   const px = g.getImageData(0, 0, L, L).data;
   const gris = new Float32Array(L * L);
-  for (let i = 0; i < L * L; i++) gris[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) / 255;
-  let s = 0, s2 = 0, n = 0;
+  const histo = new Uint32Array(64);
+  for (let i = 0; i < L * L; i++) {
+    gris[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) / 255;
+    histo[Math.min(63, Math.floor(gris[i] * 64))]++;
+  }
+  let luz = 0;
+  for (let k = 63, cuenta = 0; k >= 0; k--)
+    if ((cuenta += histo[k]) >= 0.05 * L * L) {
+      luz = (k + 0.5) / 64;
+      break;
+    }
+  let s = 0,
+    s2 = 0,
+    n = 0;
   for (let y = 1; y < L - 1; y++)
     for (let x = 1; x < L - 1; x++) {
       const i = y * L + x;
@@ -117,6 +145,6 @@ export function nitidez(img: CanvasImageSource, d: Deteccion): number {
       n++;
     }
   const varianza = s2 / n - (s / n) ** 2;
-  return Math.min(1, Math.sqrt(varianza) * 12);
+  return { nitidez: Math.min(1, Math.sqrt(varianza) * 12), luz };
 }
 let lienzoNitidez: HTMLCanvasElement | null = null;

@@ -1,4 +1,5 @@
 import type { Mechones } from './mechones';
+import type { Medidas } from './medidas';
 import type { OjoMedido } from './ojos';
 
 // Lo que sale de la reconstrucción y lo que la escena sabe pintar: el busto de una persona. Todo en el marco de la porcelana (Y arriba, la cara
@@ -34,6 +35,8 @@ export interface Busto {
   error: number;
   /** las fotos venían en espejo y se han dado la vuelta */
   espejo: boolean;
+  /** lo que se midió al hacerla (banco de pruebas); no se guarda con la cara */
+  medidas?: Medidas;
   /** con un servidor del relieve: falso si no ha podido medir ninguna foto */
   relieve?: boolean;
 }

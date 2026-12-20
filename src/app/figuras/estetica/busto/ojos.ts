@@ -161,10 +161,8 @@ export function medirOjos(b: Base, coefs: ArrayLike<number>, pos: ArrayLike<numb
   const camara = enGrados(dondeEsta(f.camara).map((x, q) => x - medio[q]));
   const globos = ([0, 1] as const).map((k) => {
     const { radio } = b.ojos[k];
-    // en la cabeza media los párpados tampoco descansan justo en el globo: eso se descuenta (con el ojo cerrado no: asomaría por el párpado)
     const { arriba, abajo } = rendija(b, pos, k), abierto = Math.max(0, Math.min(1, ((arriba - abajo) / iris - 0.2) / 0.4));
-    const media = b.ojos[k].centro, quieto = apoyar(b, b.media, media, radio);
-    const centro = apoyar(b, pos, centroOjo(b, k, coefs), radio).map((x, q) => x + abierto * (media[q] - quieto[q])) as [number, number, number];
+    const centro = seguirParpados(b, pos, k);
     // el iris, respecto a sus párpados: si la malla y la foto no casan del todo, se corren los dos y la mirada no cambia
     let du = 0, dv = 0;
     for (const i of PARPADOS[k]) {
@@ -206,31 +204,24 @@ export function medirOjos(b: Base, coefs: ArrayLike<number>, pos: ArrayLike<numb
   return [uno(0), uno(1)];
 }
 
-/** Corre el globo lo justo para que los párpados, ya moldeados, descansen en él. */
-function apoyar(b: Base, pos: ArrayLike<number>, c0: [number, number, number], r: number): [number, number, number] {
-  const c = [...c0] as [number, number, number];
-  const { cuencas } = b.partes;
-  for (let it = 0; it < 12; it++) {
-    const A = [0, 0, 0], g = [0, 0, 0];
-    let n = 0;
-    for (let v = 0; v < b.nv; v++) {
-      if (cuencas[v] < 0.3) continue;
-      const d = [0, 1, 2].map((q) => pos[v * 3 + q] - c0[q]);
-      const l = Math.hypot(d[0], d[1], d[2]);
-      if (l > r * 1.5 || d[2] < l * 0.6) continue; // solo el filo de delante
-      const e = [0, 1, 2].map((q) => pos[v * 3 + q] - c[q]), m = Math.hypot(e[0], e[1], e[2]) || 1;
-      const falta = m - r;
-      const w = falta < 0 ? 1 : 0.35; // meterse en el globo es peor que no llegar
-      for (let q = 0; q < 3; q++) {
-        g[q] += (w * falta * e[q]) / m;
-        A[q] += w * (e[q] / m) ** 2;
-      }
-      n++;
-    }
-    if (n < 8) return c0;
-    for (let q = 0; q < 3; q++) c[q] += (g[q] + 0.05 * n * (c0[q] - c[q])) / (A[q] + 0.05 * n);
+/**
+ * El centro del globo: donde estaba en la cabeza media, corrido lo mismo que se han corrido sus párpados al moldearla. La base ya los trae bien apoyados en
+ * el globo, así que si los párpados van tres milímetros adelante, el globo va tres milímetros adelante: nunca queda el ojo por delante de ellos. Ajustar el
+ * globo a la órbita (a lo que lo rodea, no a los párpados) lo sacaba hasta 3 mm en las caras de rasgos más extremos.
+ */
+export function seguirParpados(b: Base, pos: ArrayLike<number>, k: 0 | 1): [number, number, number] {
+  const { centro, radio } = b.ojos[k];
+  const d = [0, 0, 0];
+  let n = 0;
+  for (let v = 0; v < b.nv; v++) {
+    if (b.partes.borde[v] < 0.5) continue;
+    const m = [b.media[v * 3] - centro[0], b.media[v * 3 + 1] - centro[1], b.media[v * 3 + 2] - centro[2]];
+    // el canto de este ojo, por delante del globo
+    if (Math.hypot(m[0], m[1]) > radio * 1.6 || m[2] < 0) continue;
+    for (let q = 0; q < 3; q++) d[q] += pos[v * 3 + q] - b.media[v * 3 + q];
+    n++;
   }
-  return c;
+  return n < 8 ? [...centro] : [centro[0] + d[0] / n, centro[1] + d[1] / n, centro[2] + d[2] / n];
 }
 
 /** El color del iris por anillos y el de lo blanco, sin lo que tapan los párpados ni los brillos. */

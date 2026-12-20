@@ -1,6 +1,6 @@
 {
   "name": "estetica-facial-3d",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Cara 3D para estética facial: 21 zonas anatómicas con borde exacto, catálogo de tratamientos, proporciones, la cabeza del paciente hecha con sus fotos y un plan de tratamiento que se dibuja encima y se descarga en PDF. Angular + three.js, sin servidor.",
   "license": "MIT",
   "private": true,

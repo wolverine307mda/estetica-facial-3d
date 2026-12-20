@@ -29,6 +29,8 @@ export interface DatosPeinado {
   tono: ArrayLike<number>;
   suyo: number[];
   melena: Melena;
+  /** lo rizado que se ve en las fotos el pelo que cae (0: liso, 1: rizos) */
+  rizo?: number;
   /** un punto al azar de donde crece el pelo */
   nace: () => { p: number[]; v: number };
   /** lleva un punto a la superficie y dice su vértice más cercano */
@@ -57,11 +59,16 @@ interface Guia {
   fase: number;
   luz: number;
   ladeo: number;
+  /** cuánto más corto que la melena medida acaba este mechón: el borde de abajo no es un corte recto, va a capas */
+  corte: number;
+  /** su tono: unos mechones algo más claros y dorados, otros más oscuros y apagados, como el pelo de verdad */
+  tinte: number[];
 }
 
 export function peinarMelena(D: DatosPeinado, saco: Saco): void {
   const { pos, nor, hay, dir, melena: m, azar: r } = D;
   const campana = (): number => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r());
+  const rizo = Math.max(0, Math.min(1, D.rizo ?? 0));
 
   // —— el orden alrededor: a cada altura, qué parte del pelo queda antes de cada dirección ——
   const orden = new Float64Array(FILAS * (GIROS + 1));
@@ -118,7 +125,17 @@ export function peinarMelena(D: DatosPeinado, saco: Saco): void {
     const [g] = enGiro(ult[0], Math.min(CUELGA, ult[1]), ult[2]);
     // lo que nace arriba cae por fuera; lo de la nuca y las sienes, por dentro
     const s = Math.max(0.02, Math.min(1, 0.12 + 0.88 * suave(0.2, 0.75, p[1]) + 0.14 * campana()));
-    guias.push({ camino, u: g / (2 * Math.PI), s, fase: r() * 2 * Math.PI, luz: 0.84 + 0.32 * r(), ladeo: campana() * 0.3 });
+    const k = campana() * 0.07;
+    guias.push({
+      camino,
+      u: g / (2 * Math.PI),
+      s,
+      fase: r() * 2 * Math.PI,
+      luz: 0.84 + 0.32 * r(),
+      ladeo: campana() * 0.3,
+      corte: Math.abs(campana()) * 0.035 + (r() < 0.18 ? 0.04 + 0.09 * r() : 0),
+      tinte: [1 + 1.2 * k, 1 + k, 1 + 0.7 * k],
+    });
   }
   // salen de la cabeza más apretados por unos sitios que por otros: se reparten por orden, capa a capa, y la cortina queda igual de tupida en todas partes
   const CAPAS = 4;
@@ -130,7 +147,13 @@ export function peinarMelena(D: DatosPeinado, saco: Saco): void {
 
   const pelo = (g: Guia, suelto: boolean): void => {
     const suyo = suelto ? 1 : r(), off = [campana() * 0.02, campana() * 0.02, campana() * 0.02], du = campana() * 0.0075, ds = campana() * 0.07;
-    const brillo = g.luz * (0.82 + 0.36 * r()), onda = 0.004 + 0.011 * (0.5 + 0.5 * Math.sin(g.fase * 7)), largoOnda = 0.34 + 0.2 * (0.5 + 0.5 * Math.cos(g.fase * 5));
+    // alguno, rebelde: se separa de la cortina y ondula más (sin ellos la melena parece de una pieza, una peluca)
+    const rebelde = !suelto && r() < 0.03 + 0.07 * rizo;
+    // ondas largas y suaves en el pelo liso; con rizos, más cortas y más hondas, y cada mechón con las suyas (los pelos de un mechón rizan juntos)
+    const brillo = g.luz * (0.82 + 0.36 * r());
+    const onda = 0.004 + 0.011 * (0.5 + 0.5 * Math.sin(g.fase * 7)) + rizo * (0.016 + 0.018 * (0.5 + 0.5 * Math.cos(g.fase * 3)));
+    const largoOnda = (0.34 + 0.2 * (0.5 + 0.5 * Math.cos(g.fase * 5))) * (1 - 0.6 * rizo);
+    const fasePelo = g.fase + campana() * 0.3;
     const P: number[][] = [], N: number[][] = [], C: number[][] = [];
     const pon = (p: number[], n: number[], c: number[]): void => {
       P.push(p);
@@ -155,28 +178,29 @@ export function peinarMelena(D: DatosPeinado, saco: Saco): void {
     if (dif < -Math.PI) dif += 2 * Math.PI;
     const puntas = finDe(((giroDe(-0.5, u) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
     // las puntas, cada una a su altura: las de dentro algo más cortas
-    const hasta = Math.max(alturaDe(FILAS - 1) + 0.02, puntas) + Math.abs(campana()) * 0.045 + 0.05 * (1 - s) + (puntas < -0.75 ? 0.2 * r() : 0);
+    const hasta = Math.max(alturaDe(FILAS - 1) + 0.02, puntas) + g.corte + Math.abs(campana()) * 0.03 + 0.05 * (1 - s) + (puntas < -0.75 ? 0.2 * r() : 0);
     if (puntas < 8) {
       const pasos = Math.max(1, Math.round((y0 - hasta) / CAIDA)), alto = (y0 - hasta) / pasos;
       for (let k = 1; k <= pasos && y0 - hasta > 0.04; k++) {
         const y = y0 - k * alto, t = k / pasos, pega = Math.exp(-(((y0 - y) / 0.2) ** 2));
-        // hacia la punta, los pelos de un mechón se juntan
-        const gi = giroDe(y, g.u + (u - g.u) * (1 - 0.5 * t)) + dif * pega;
+        // hacia la punta, los pelos de un mechón se juntan: las puntas acaban en pico, no en un borde liso
+        const gi = giroDe(y, g.u + (u - g.u) * (1 - 0.78 * t)) + dif * pega;
         const a = enTabla(m.dentro, y, gi), b = enTabla(m.fuera, y, gi), hueco = b - a;
-        let ra = a + 0.012 + (hueco - 0.016) * s;
+        let ra = a + 0.012 + (hueco - 0.016) * (s + (g.s - s) * 0.55 * t);
+        if (rebelde) ra += (0.008 + 0.014 * suyo) * t * Math.sqrt(t);
         ra += (Math.max(r0, a + 0.008) - ra) * pega;
-        const fase = (y / largoOnda) * 2 * Math.PI + g.fase, A = onda * (0.25 + 0.75 * t);
+        const fase = (y / largoOnda) * 2 * Math.PI + fasePelo, A = onda * (0.25 + 0.75 * t) * (rebelde ? 2.6 : 1);
         ra = Math.max(a + 0.008, ra + A * 0.7 * Math.cos(fase));
         const gf = gi + (A * Math.sin(fase) + 0.004 * (suyo - 0.5)) / Math.max(0.2, ra);
         const sn = Math.sin(gf), cs = Math.cos(gf);
         // lo de dentro está a la sombra de lo de fuera
         const hondo = 0.55 + 0.6 * suave(0, 0.75, s);
-        const c = [0, 1, 2].map((e) => (0.65 * enTabla(m.color, y, gi, 3, e) + 0.35 * D.suyo[e]) * hondo);
+        const c = [0, 1, 2].map((e) => (0.65 * enTabla(m.color, y, gi, 3, e) + 0.35 * D.suyo[e]) * hondo * g.tinte[e]);
         pon([ra * sn, y, ejeZ(y) + ra * cs], [sn + g.ladeo * cs, 0.12, cs - g.ladeo * sn], c);
       }
     }
     if (P.length < 3) return;
-    curvas(saco, P, N, C.map((c) => c.map((x) => x * brillo)), 0.0019 * (0.7 + 0.6 * r()), r());
+    curvas(saco, P, N, C.map((c) => c.map((x) => x * brillo)), 0.0019 * (0.7 + 0.6 * r()) * (rebelde ? 0.7 : 1), r());
   };
 
   // —— el fondo: tiras anchas y oscuras por dentro, para que entre pelo y pelo no se vea el cuello ——

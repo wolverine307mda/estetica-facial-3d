@@ -997,6 +997,49 @@ p.dicho {
   }
 }
 
+/* —— la cara llena (móvil y tableta): la cabeza ocupa todo entre la cabecera y la barra de abajo; la información, a un toque —— */
+.solo-movil,
+.ver-info {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .escenario .vista .solo-movil {
+    display: inline-grid;
+  }
+  :host(.llena) .ver-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ver-info .icon {
+    width: 18px;
+    height: 18px;
+  }
+  :host(.llena) .escenario {
+    height: var(--alto-llena, 72dvh);
+  }
+  :host(.llena) .info,
+  :host(.llena) .lateral {
+    display: none;
+  }
+}
+.ampliar {
+  display: none;
+}
+/* en el móvil, la vista va detrás de un botón: el de volver a la cara llena se queda fuera, debajo de él */
+@media (max-width: 560px) {
+  .escenario .vista .solo-movil {
+    display: none;
+  }
+  .escenario .ampliar {
+    position: absolute;
+    top: 64px;
+    right: 10px;
+    z-index: 1;
+    display: inline-grid;
+  }
+}
+
 /* —— la pantalla suelta: llena la ventana, sin cajas —— */
 :host(.aparte) {
   height: 100dvh;
@@ -1048,6 +1091,11 @@ p.dicho {
     top: var(--seguro-arriba);
     height: clamp(320px, 54dvh, 620px);
     border-radius: 0;
+  }
+  :host(.aparte.llena) .escenario {
+    position: relative;
+    top: 0;
+    height: var(--alto-llena, 72dvh);
   }
   :host(.aparte) .abajo {
     bottom: 34px;

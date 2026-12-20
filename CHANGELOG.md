@@ -1,5 +1,18 @@
 # Cambios
 
+## 1.5.0 · 20-12-2026
+
+- **Cámara guiada:** solo guarda fotos con la cara bien puesta y quieta. Óvalo y puntos en verde si está bien, en rojo si no, con lo que falta (acercarse, centrar, luz, más despacio, abrir los ojos) y una flecha hacia dónde girar. Cada foto avisa con un destello, una vibración y su miniatura. Lee la imagen la mitad de veces.
+- **Ojos cerrados:** un botón junta los párpados de la propia cara, con sus pestañas. Se recuerda para cada cara.
+- **Móvil:** la cabeza ocupa toda la pantalla entre la cabecera y los modos; la información, a un toque.
+- **Melenas:** se mide si el pelo es liso u ondulado; mechones de tonos distintos, puntas a capas y algún pelo suelto, para que no parezca una peluca.
+- **Cejas** sacadas de la foto de frente, con su sitio y su color. El pelo corto de punta sale levantado y con el color de las fotos, no de la piel mezclada.
+- Un rapado al uno ya no sale con coleta.
+- Los ojos se quedan siempre detrás de los párpados, también en caras muy distintas a la media.
+- **Más detalle en un PC con memoria de sobra:** piel a 4096 × 4096 y fotos más grandes. El móvil sigue a 2048.
+- `entorno.ts`: `fotos` permite ofrecer guardar las fotos con la cara en un servidor propio (de serie, no). La captura pide `HttpClient`: la app tiene que dar `provideHttpClient()`.
+- Las cabezas ya hechas no cambian: hay que repetir la captura.
+
 ## 1.4.0 · 17-12-2026
 
 - **Con cualquier cara:** los ojos pequeños o entornados ya no salen en blanco y no queda una marca sobre la nariz.

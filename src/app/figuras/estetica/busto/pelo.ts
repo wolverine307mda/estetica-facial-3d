@@ -14,6 +14,9 @@ export interface Pelo {
   hay: Float32Array;
   /** cuánto hay que levantar cada vértice (unidades de la cabeza) */
   alto: Float32Array;
+  /** hasta dónde llegan las puntas más altas (unidades de la cabeza) y cuánto de punta lleva (0–1): 0 si el pelo va liso o suave, 1 si hay puntas muy por encima del resto */
+  tope?: number;
+  punta?: number;
 }
 
 const suave = (a: number, b: number, x: number): number => {
@@ -67,6 +70,8 @@ export function medirPelo(b: Base, pos: ArrayLike<number>, camaras: Camara[], fo
   }
   const orden = [...A].sort((x, y) => x - y);
   const tipico = orden[Math.floor(orden.length / 2)], tope = orden[Math.floor(orden.length * 0.98)] * 1.15;
+  // el pelo de punta se delata porque las siluetas altas son mucho más altas que las típicas; en uno liso casi todas valen lo mismo
+  const punta = suave(1.5, 2.4, orden[Math.floor(orden.length * 0.92)] / Math.max(0.01, tipico));
   const S = new SuaveEsfera(D, A, W, 0.42, 0.12, tipico);
   const bulto = new Float32Array(nv);
   for (let v = 0; v < nv; v++) {
@@ -195,7 +200,7 @@ export function medirPelo(b: Base, pos: ArrayLike<number>, camaras: Camara[], fo
     const detras = (1 - suave(0.02, 0.25, visto[v])) * suave(0.45, 0.1, b.canon[v * 3 + 1]);
     return x * suave(0.3, 0.75, hay[v]) * (1 - detras * 0.92 * (1 - suave(0.02, 0.42, lejos[v])));
   });
-  return { hay, alto };
+  return { hay, alto, tope, punta };
 }
 
 /**

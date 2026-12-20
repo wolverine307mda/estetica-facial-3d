@@ -89,10 +89,15 @@ app-estetica { --alto: calc(100dvh - 120px) !important; }
 |---|---|
 | `estetica-facial-plan-v1` | El plan de tratamiento en curso, que incluye el nombre del paciente |
 | `estetica-facial-giro` | Si la cabeza gira sola |
+| `estetica-facial-llena` | En el móvil, si la cabeza ocupa toda la pantalla |
+| `estetica-facial-pista` | Si ya se ha tocado la cabeza (deja de salir la pista) |
+| `estetica-facial-ojos-cerrados` | Qué caras (por la hora en que se hicieron) se ven con los ojos cerrados |
 
 La cabeza del paciente va a **IndexedDB** (base `estetica-facial`, almacén `busto`): solo la última, hasta que se borra desde el diálogo. No se guardan las fotos, pero es su cara.
 
 Para guardarla en otro sitio (por usuario, en tu servidor), da tu propio `ENTORNO` (`entorno.ts`) en los `providers` de la ruta: dónde se lee y se guarda la cabeza, la clave del plan y el texto de privacidad del diálogo. `busto/embalar.ts` la deja en un solo archivo.
+
+Con un servidor que las guarde, también se pueden ofrecer **las fotos con la cara**, para rehacerla con una versión nueva sin repetir la captura: pon en `fotos` lo que se le dice al paciente y la casilla aparece en el diálogo. Las sube `cara/fotos-cara.ts` (`POST /api/estetica/fotos`, un formulario con cada `foto`, `espejo` y `peinado`; contesta `{ fotos }`) y ese número llega a `guardar`. De serie `fotos` va vacío y no se ofrece. La captura pide `HttpClient` aunque no se use: la app tiene que dar `provideHttpClient()`.
 
 Si tu aplicación tiene usuarios, quizá quieras limpiar el plan y la cabeza al cerrar sesión, o guardarlo en tu servidor **con las medidas que exijan los datos de salud**. El formato del plan está en [03-plan-y-pdf.md](03-plan-y-pdf.md).
 

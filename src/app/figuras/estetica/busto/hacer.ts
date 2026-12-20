@@ -1,6 +1,7 @@
 import type { Toma } from '../cara/coleccion';
 import { crearDetector, escalar, type Deteccion } from '../cara/detector';
 import { ARCHIVO_BASE } from './base';
+import { calidad } from './calidad';
 import { cajaCabeza, crearRecortador, MODELO_RECORTE, segmentar, soloEsta } from './mascara';
 import type { NormalesRed } from './mapas';
 import type { Encargo, Entrega, Noticia } from './obrero';
@@ -45,12 +46,12 @@ export async function hacerBusto(tomas: Toma[], { espejo, relieve: ruta, peinado
   if (ruta) avisa(TRAMOS.recorte, 'Midiendo el relieve de la piel');
   await medirRelieve(ruta, fotos, (p) => avisa(TRAMOS.recorte + p * (TRAMOS.relieve - TRAMOS.recorte), 'Midiendo el relieve de la piel'), senal);
   const relieve = ruta ? fotos.some((f) => f.redes.some((r) => r.n.length > 0)) : undefined;
-  const h = await enOtroHilo({ base: new URL(ARCHIVO_BASE, document.baseURI).href, fotos, peinado }, (p, que) => avisa(TRAMOS.relieve + p * (TRAMOS.obrero - TRAMOS.relieve), que), senal);
+  const h = await enOtroHilo({ base: new URL(ARCHIVO_BASE, document.baseURI).href, fotos, peinado, lado: calidad().lado }, (p, que) => avisa(TRAMOS.relieve + p * (TRAMOS.obrero - TRAMOS.relieve), que), senal);
   avisa(TRAMOS.obrero, 'Guardando la piel');
   const [color, normal] = [await aPng(h.color, h.lado), await aPng(h.normal, h.lado)];
   senal.throwIfAborted();
-  const { pos, nor, uv, idx, canon, canonN, pelo, barba, luz, fin, ojos, mechones, giros, error } = h;
-  return { v: 1, pos, nor, uv, idx, canon, canonN, pelo, barba, luz, fin, color, normal, ojos, mechones, giros, error, espejo, relieve, fotos: fotos.length, fecha: new Date().toISOString() };
+  const { pos, nor, uv, idx, canon, canonN, pelo, barba, luz, fin, ojos, mechones, giros, error, medidas } = h;
+  return { v: 1, pos, nor, uv, idx, canon, canonN, pelo, barba, luz, fin, color, normal, ojos, mechones, giros, error, medidas, espejo, relieve, fotos: fotos.length, fecha: new Date().toISOString() };
 }
 
 interface Cara {

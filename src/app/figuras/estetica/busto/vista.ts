@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { cerrarOjos, type OjosCerrados } from './cerrar';
 import { montarMechones } from './mechones-vista';
 import { dibujarOjo, ejesOjo, formaOjo, mallaOjo, TOPE_OJO, type OjoMedido } from './ojos';
 import { conRevelado } from './revelado';
@@ -26,6 +27,8 @@ export interface VistaBusto {
   medida(alto: number, fov: number): void;
   /** qué parte de los pelos se dibuja (0–1) */
   pelos(parte: number): void;
+  /** con los ojos cerrados (los párpados de la propia malla bajan) o abiertos; falso si en esta cara no se encuentra el hueco de los ojos */
+  ojos(cerrados: boolean): boolean;
   liberar(): void;
 }
 
@@ -142,12 +145,27 @@ export async function montarBusto(T: Tres, renderer: THREE.WebGLRenderer, b: Bus
   grupo.add(pelos.malla);
   suelta.push({ dispose: () => pelos.liberar() });
 
+  // los ojos cerrados se calculan la primera vez que se piden
+  let cerrados: OjosCerrados | null | undefined;
+  const ponerOjos = (c: OjosCerrados | null): void => {
+    const p = geo.getAttribute('position') as THREE.BufferAttribute, n = geo.getAttribute('normal') as THREE.BufferAttribute;
+    p.array = c ? c.pos : b.pos;
+    n.array = c ? c.nor : b.nor;
+    p.needsUpdate = n.needsUpdate = true;
+    pelos.curvas(c ? c.curva : b.mechones.curva);
+  };
   let nivel = propias.uNivel.value;
   let arc = 0, hacia = 0;
   return {
     grupo, piel, S,
     medida: (alto, fov) => pelos.pixel(alto, fov),
     pelos: (parte) => pelos.parte(parte),
+    ojos(si) {
+      if (si && cerrados === undefined) cerrados = cerrarOjos(b);
+      if (si && !cerrados) return false;
+      ponerOjos(si ? cerrados! : null);
+      return true;
+    },
     arcilla(si) {
       hacia = si ? 1 : 0;
       if (quieto) propias.uArcilla.value = arc = hacia;

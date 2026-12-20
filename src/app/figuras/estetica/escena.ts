@@ -45,6 +45,8 @@ export interface EscenaCara {
   busto(b: Busto | null): Promise<void>;
   /** el busto, en arcilla (sin la piel de las fotos): para mirar solo la forma */
   arcilla(si: boolean): void;
+  /** el busto con los ojos cerrados; falso si en esta cara no se puede */
+  ojosCerrados(si: boolean): boolean;
   /** la altura de las cuatro líneas de los tercios en la cara que se ve (nacimiento del pelo, glabela, subnasale y mentón) */
   tercios(): number[];
   liberar(): void;
@@ -700,8 +702,9 @@ export async function montarCara(
     renderer.setPixelRatio(Math.min(devicePixelRatio, flojo > 1 ? 1.25 : 2));
     renderer.setSize(w, h, false);
     camara.aspect = w / h;
-    // en pantallas altas y estrechas (móvil) se abre el ángulo para que quepa la cabeza entera
-    camara.fov = w / h < 0.8 ? 38 : 30;
+    // en pantallas altas y estrechas (móvil) manda el ancho: se abre el ángulo lo justo para que la cabeza quepa de lado a lado, y no más (con la
+    // cara a toda la pantalla, un ángulo fijo la dejaba pequeña en medio de un hueco enorme)
+    camara.fov = Math.min(40, Math.max(30, (2 * Math.atan(0.17 / (w / h)) * 180) / Math.PI));
     camara.updateProjectionMatrix();
     vista?.medida(canvas.height, camara.fov);
   };
@@ -785,6 +788,7 @@ export async function montarCara(
   let pedido = 0; // el último busto pedido: uno que llegue tarde se descarta
   let suelta = false;
   let enArcilla = false;
+  let cerrados = false; // los ojos del busto, cerrados
   let cursor = '';
   const ponerCursor = (): void => {
     canvas.style.cursor = herr === 'punto' || herr === 'linea' || herr === 'borrar' ? 'crosshair' : cursor;
@@ -1035,6 +1039,7 @@ export async function montarCara(
       if (vista) {
         escena.add(vista.grupo);
         vista.arcilla(enArcilla);
+        if (cerrados && !vista.ojos(true)) cerrados = false;
       }
       cabeza.visible = !vista;
       S = vista ? vista.S : porcelana;
@@ -1061,6 +1066,11 @@ export async function montarCara(
     arcilla(si) {
       enArcilla = si;
       vista?.arcilla(si);
+    },
+    ojosCerrados(si) {
+      cerrados = si;
+      if (vista && !vista.ojos(si)) return (cerrados = false);
+      return true;
     },
     tercios: () => alturasAhora(),
     liberar() {

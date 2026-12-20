@@ -33,7 +33,8 @@ export class Coleccion {
 
   /** la casilla de un giro (o -1 si está demasiado de lado o inclinada) */
   static casilla(d: Pick<Deteccion, 'giro' | 'cabeceo'>): number {
-    if (d.cabeceo >= ARRIBA.desde && d.cabeceo <= ARRIBA.hasta && Math.abs(d.giro) <= ARRIBA.giro) return CASILLA_ARRIBA;
+    if (d.cabeceo >= ARRIBA.desde && d.cabeceo <= ARRIBA.hasta && Math.abs(d.giro) <= ARRIBA.giro)
+      return CASILLA_ARRIBA;
     if (Math.abs(d.cabeceo) > CABECEO_MAX) return -1;
     const k = Math.round(d.giro / ANCHO) + (CASILLAS - 1) / 2;
     return k >= 0 && k < CASILLAS ? k : -1;
@@ -50,7 +51,8 @@ export class Coleccion {
     // mirando hacia arriba, mejor cuanto más arriba: se ve más papada
     const valor = nitidez + (k === CASILLA_ARRIBA ? d.cabeceo / 60 : 0);
     const hay = this.casillas[k];
-    if (hay && this.vale(hay.valor, hay.abierto) >= this.vale(valor, abierto)) return k;
+    // solo si es algo mejor: si no, con la cámara se copiaría casi cada fotograma (dos imágenes igual de buenas bailan de una a otra)
+    if (hay && this.vale(hay.valor, hay.abierto) * (foto ? 1 : 1.04) >= this.vale(valor, abierto)) return k;
     const lienzo = hay?.lienzo ?? document.createElement('canvas');
     lienzo.width = d.ancho;
     lienzo.height = d.alto;
@@ -61,6 +63,11 @@ export class Coleccion {
 
   private vale(valor: number, abierto: number): number {
     return abierto < 0.6 * this.abiertos ? valor * 0.2 : valor;
+  }
+
+  /** la imagen guardada en una casilla y su cara, si hay */
+  toma(k: number): Toma | null {
+    return this.casillas[k];
   }
 
   /** qué casillas de giro tienen ya algo */
@@ -82,8 +89,17 @@ export class Coleccion {
     const lados = this.casillas.slice(0, CASILLAS).filter((g) => !!g);
     const arriba = this.casillas[CASILLA_ARRIBA];
     const usa: Guardada[] = [];
-    const lejos = (g: Guardada): number => (usa.length ? Math.min(...usa.map((u) => Math.abs(u.cara.giro - g.cara.giro))) : -Math.abs(g.cara.giro));
-    while (lados.length && usa.length < max - (arriba ? 1 : 0)) usa.push(...lados.splice(lados.reduce((m, g, i) => (lejos(g) > lejos(lados[m]) ? i : m), 0), 1));
+    const lejos = (g: Guardada): number =>
+      usa.length
+        ? Math.min(...usa.map((u) => Math.abs(u.cara.giro - g.cara.giro)))
+        : -Math.abs(g.cara.giro);
+    while (lados.length && usa.length < max - (arriba ? 1 : 0))
+      usa.push(
+        ...lados.splice(
+          lados.reduce((m, g, i) => (lejos(g) > lejos(lados[m]) ? i : m), 0),
+          1,
+        ),
+      );
     if (arriba) usa.push(arriba);
     for (const g of lados) g.lienzo.width = g.lienzo.height = 0; // en el iPhone la memoria de los lienzos es poca
     return usa.map(({ lienzo, cara }) => ({ lienzo, cara }));

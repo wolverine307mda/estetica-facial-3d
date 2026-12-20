@@ -5,7 +5,10 @@ import type { Deteccion } from './detector';
 const cara = (giro: number, abierto = 0.3, cabeceo = 0): Deteccion => {
   const uv = new Float32Array(478 * 2);
   const pon = (i: number, x: number, y: number): void => uv.set([x, y], i * 2);
-  for (const [fuera, dentro, arriba, abajo, x] of [[33, 133, 159, 145, 100], [263, 362, 386, 374, 200]]) {
+  for (const [fuera, dentro, arriba, abajo, x] of [
+    [33, 133, 159, 145, 100],
+    [263, 362, 386, 374, 200],
+  ]) {
     pon(fuera, x, 100);
     pon(dentro, x + 20, 100);
     pon(arriba, x + 10, 100 - 10 * abierto);
@@ -17,7 +20,9 @@ const imagen = document.createElement('canvas');
 
 describe('las imágenes que se guardan mientras gira la cabeza', () => {
   beforeEach(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: () => undefined } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: () => undefined,
+    } as never);
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -46,7 +51,12 @@ describe('las imágenes que se guardan mientras gira la cabeza', () => {
     const t = c.elegir().map((x) => x.cara);
     expect(t.length).toBe(MAX_TOMAS);
     expect(t[0].giro).toBe(2);
-    expect(t.slice(1, 3).map((x) => x.giro).sort((a, b) => a - b)).toEqual([-60, 60]);
+    expect(
+      t
+        .slice(1, 3)
+        .map((x) => x.giro)
+        .sort((a, b) => a - b),
+    ).toEqual([-60, 60]);
     expect(t.at(-1)!.cabeceo).toBe(30);
   });
 

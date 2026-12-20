@@ -12,10 +12,12 @@ export interface EntornoEstetica {
   readonly privacidad: string;
   /** dónde se guarda el plan de la cabeza que se ve */
   readonly plan: Signal<string>;
+  /** si se ofrece guardar también las fotos con la cara, lo que se dice de ellas; vacío, no se ofrece (las sube cara/fotos-cara.ts a un servidor propio) */
+  readonly fotos: string;
   /** la última cabeza que se vio */
   leer(): Promise<Busto | null>;
-  /** Guarda la recién hecha; `retrato` la dibuja en pequeño. Si no puede, el mensaje del error se enseña tal cual. */
-  guardar(b: Busto, retrato: () => Promise<Blob | null>): Promise<void>;
+  /** Guarda la recién hecha (con sus fotos, si las hay); `retrato` la dibuja en pequeño. Si no puede, el mensaje del error se enseña tal cual. */
+  guardar(b: Busto, retrato: () => Promise<Blob | null>, fotos?: string | null): Promise<void>;
   /** borra la que hay; sin esto, se borran en otro sitio */
   borrar?(): Promise<unknown>;
 }
@@ -27,6 +29,7 @@ export const ENTORNO = new InjectionToken<EntornoEstetica>('dónde se guarda lo 
     privacidad:
       'Las imágenes se procesan en este dispositivo y no se envían a ningún sitio. La cabeza terminada se queda solo en este navegador.',
     plan: signal(CLAVE_PLAN),
+    fotos: '',
     leer: leerBusto,
     guardar: (b) =>
       guardarBusto(b).then(
